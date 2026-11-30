@@ -34,12 +34,9 @@ class Settings:
 
     # MLflow in OpenShift AI, as seen from inside the cluster (REST API under /mlflow).
     mlflow_tracking_uri: str = field(
-        default_factory=lambda: _env(
-            "MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc:8443/mlflow"
-        )
+        default_factory=lambda: _env("MLFLOW_TRACKING_URI", "")
     )
-    # OTLP endpoint. Empty = detected at startup: <tracking URI>/v1/traces on OpenShift AI 3.7,
-    # <scheme>://<host>/v1/traces on 3.6. See relay_runtime.otlp_traces_endpoint.
+    # OTLP trace endpoint. Empty = <tracking URI>/v1/traces, through the OpenShift AI gateway.
     mlflow_otlp_endpoint: str = field(default_factory=lambda: _env("MLFLOW_OTLP_ENDPOINT", ""))
     # Browser-facing MLflow URL (OpenShift AI gateway), for links in the chat UI.
     mlflow_public_uri: str = field(default_factory=lambda: _env("MLFLOW_PUBLIC_URI", ""))

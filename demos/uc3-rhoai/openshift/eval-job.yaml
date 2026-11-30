@@ -21,7 +21,8 @@ parameters:
   - name: LLM_API_KEY_SECRET_KEY
     value: api-key
   - name: MLFLOW_TRACKING_URI
-    value: https://mlflow.redhat-ods-applications.svc:8443/mlflow
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
   - name: EVAL_EXPERIMENT
     value: uc3-rhoai-policy-validation-eval
   - name: EVAL_DATASET
@@ -76,7 +77,7 @@ objects:
                 - {name: MLFLOW_TRACKING_URI, value: "${MLFLOW_TRACKING_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/trusted-ca/ca-bundle.crt}
                 - {name: EVAL_EXPERIMENT, value: "${EVAL_EXPERIMENT}"}
                 - {name: EVAL_DATASET, value: "${EVAL_DATASET}"}
                 - {name: MLFLOW_GENAI_EVAL_MAX_WORKERS, value: "${EVAL_WORKERS}"}
@@ -96,6 +97,7 @@ objects:
                 - {name: HOME, value: /tmp}
               volumeMounts:
                 - {name: service-ca, mountPath: /etc/uc3/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc3/trusted-ca, readOnly: true}
               resources:
                 requests: {cpu: 200m, memory: 512Mi}
                 limits: {memory: 1536Mi}
@@ -107,3 +109,5 @@ objects:
           volumes:
             - name: service-ca
               configMap: {name: uc3-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc3-trusted-ca}

@@ -35,12 +35,12 @@ parameters:
     description: "'openai' (any OpenAI-compatible endpoint) or 'scripted' (no LLM)"
     value: openai
   - name: MLFLOW_TRACKING_URI
-    description: MLflow as seen from inside the cluster (OpenShift AI service, with the /mlflow prefix)
-    value: https://mlflow.redhat-ods-applications.svc:8443/mlflow
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
   - name: MLFLOW_OTLP_ENDPOINT
     description: >-
-      MLflow OTLP trace endpoint. Empty = detected at startup: under the /mlflow prefix on
-      OpenShift AI 3.7 (MLflow 3.17), at the service root on 3.6 (MLflow 3.15).
+      MLflow OTLP trace endpoint. Empty = MLFLOW_TRACKING_URI + /v1/traces (through the gateway,
+      the same on OpenShift AI 3.6 and 3.7).
     value: ""
   - name: MLFLOW_PUBLIC_URI
     description: Browser-facing MLflow URL (OpenShift AI gateway), used for links in the chat UI
@@ -132,14 +132,15 @@ objects:
     subjects:
       - {kind: ServiceAccount, name: uc2-evaluator, namespace: "${NAMESPACE}"}
 
-  # OpenShift injects the service CA bundle (signs mlflow.redhat-ods-applications.svc).
+  # OpenShift injects the cluster's trusted CA bundle (public roots plus any custom CA), which
+  # signs the OpenShift AI gateway's certificate. Agents and evaluation Jobs reach MLflow there.
   - apiVersion: v1
     kind: ConfigMap
     metadata:
-      name: uc2-service-ca
-      labels: {app.kubernetes.io/part-of: uc2-rhoai}
-      annotations:
-        service.beta.openshift.io/inject-cabundle: "true"
+      name: uc2-trusted-ca
+      labels:
+        app.kubernetes.io/part-of: uc2-rhoai
+        config.openshift.io/inject-trusted-cabundle: "true"
 
   # --- LLM configuration (non-secret) --------------------------------------------------------
   - apiVersion: v1
@@ -208,12 +209,12 @@ objects:
                 - {name: MLFLOW_PUBLIC_URI, value: "${MLFLOW_PUBLIC_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc2/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc2/trusted-ca/ca-bundle.crt}
                 - {name: TOOL_TIMEOUT_SECONDS, value: "${TOOL_TIMEOUT_SECONDS}"}
                 - {name: PUBLIC_V1_AGENT_URL, value: "http://localhost:${V1_LOCAL_PORT}"}
                 - {name: PUBLIC_V2_AGENT_URL, value: "http://localhost:${V2_LOCAL_PORT}"}
               volumeMounts:
-                - {name: service-ca, mountPath: /etc/uc2/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc2/trusted-ca, readOnly: true}
                 - {name: telemetry, mountPath: /app/telemetry}
               readinessProbe:
                 httpGet: {path: /healthz, port: http}
@@ -228,8 +229,8 @@ objects:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
           volumes:
-            - name: service-ca
-              configMap: {name: uc2-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc2-trusted-ca}
             - name: telemetry
               emptyDir: {}
 
@@ -263,12 +264,12 @@ objects:
                 - {name: MLFLOW_PUBLIC_URI, value: "${MLFLOW_PUBLIC_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc2/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc2/trusted-ca/ca-bundle.crt}
                 - {name: TOOL_TIMEOUT_SECONDS, value: "${TOOL_TIMEOUT_SECONDS}"}
                 - {name: PUBLIC_V1_AGENT_URL, value: "http://localhost:${V1_LOCAL_PORT}"}
                 - {name: PUBLIC_V2_AGENT_URL, value: "http://localhost:${V2_LOCAL_PORT}"}
               volumeMounts:
-                - {name: service-ca, mountPath: /etc/uc2/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc2/trusted-ca, readOnly: true}
                 - {name: telemetry, mountPath: /app/telemetry}
               readinessProbe:
                 httpGet: {path: /healthz, port: http}
@@ -283,8 +284,8 @@ objects:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
           volumes:
-            - name: service-ca
-              configMap: {name: uc2-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc2-trusted-ca}
             - name: telemetry
               emptyDir: {}
 

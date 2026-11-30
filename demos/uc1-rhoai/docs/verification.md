@@ -74,8 +74,8 @@ an in-process OTLP receiver:
 - `test_export_is_authenticated_and_routed`: `Authorization: Bearer <token from header_file>`, `x-mlflow-workspace` and `x-mlflow-experiment-id` are sent.
 - `test_bearer_header_file_follows_token_rotation`: rotating the token file updates the header file, which has mode `0600`.
 - `test_tls_block_is_optional`: the `[tls]` table appears only when a CA is set.
-- `test_otlp_endpoint_follows_the_route_the_server_has`: the agent picks `…/mlflow/v1/traces` when only that exists (OpenShift AI 3.7), `…/v1/traces` when only that exists (3.6), falls back to the 3.6 layout when neither answers, and an explicit `MLFLOW_OTLP_ENDPOINT` skips the probe.
-- `test_otlp_probe_treats_only_404_as_missing`: 400, 401, 403 and 302 all mean the route exists.
+- `test_otlp_endpoint_goes_through_the_gateway`: the OTLP endpoint is `<gateway>/mlflow/v1/traces`; an explicit `MLFLOW_OTLP_ENDPOINT` wins.
+- `test_a_tracking_uri_is_required`: the agent refuses to start without `MLFLOW_TRACKING_URI`.
 - `test_policy_files_render`: no unresolved `${VAR}`.
 - `test_llm_protection.py`: with `protect_llm` on, the model only ever sees
   `SSN_REF_1`, the tool and the user get the real SSN, and the LLM spans

@@ -24,7 +24,7 @@ enabled = true
 
 [components.config]
 version = 4
-# MLflow in OpenShift AI is served over HTTPS (OpenShift service CA), so no
+# MLflow in OpenShift AI is reached over HTTPS (the OpenShift AI gateway), so no
 # insecure_http_hosts entry is needed: Relay's secure-by-default transport
 # policy stays in force.
 
@@ -42,7 +42,7 @@ service_version = "uc1-rhoai"
 scheduled_delay_millis = 500
 timeout_millis = 10000
 
-# Trust the CA that signs MLflow's certificate (OpenShift service CA), when set.
+# Trust the CA bundle that signs the gateway's certificate (the cluster's trusted CA bundle), when set.
 # begin-optional: MLFLOW_OTLP_CA_CERT
 [components.config.opentelemetry.endpoints.tls]
 certificate = "${MLFLOW_OTLP_CA_CERT}"

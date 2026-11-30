@@ -22,7 +22,7 @@ flowchart LR
 
     agent_graph -->|"HTTPS"| llm[("LLM endpoint<br/>(config.env)")]
     evaljob -->|"LLM judge"| llm
-    otel -->|"HTTPS (service CA), Bearer SA token<br/>X-MLFLOW-WORKSPACE, POST /v1/traces"| mlflow["MLflow (OpenShift AI)<br/>uc2-rhoai-refund-agent"]
+    otel -->|"HTTPS via the OpenShift AI gateway, Bearer SA token<br/>X-MLFLOW-WORKSPACE, POST /v1/traces"| mlflow["MLflow (OpenShift AI)<br/>uc2-rhoai-refund-agent"]
     evaljob -->|"runs, scores, dataset<br/>Bearer SA token"| mlfeval["MLflow (OpenShift AI)<br/>uc2-rhoai-refund-agent-eval"]
 ```
 
@@ -97,8 +97,8 @@ evaluation.
 ## Telemetry, identity and redaction on OpenShift AI
 
 This is the same wiring as [uc1-rhoai](../../uc1-rhoai/docs/architecture.md):
-- Relay exports OTLP over TLS to MLflow's in-cluster service. The route depends on the OpenShift AI version (`…:8443/v1/traces` on 3.6, `…:8443/mlflow/v1/traces` on 3.7); the agent detects it at startup, as in [`uc1-rhoai`](../../uc1-rhoai/docs/architecture.md).
-- It trusts the injected OpenShift service CA.
+- Relay exports OTLP over TLS through the OpenShift AI gateway (`https://<gateway>/mlflow/v1/traces`), the same on 3.6 and 3.7.
+- It trusts the cluster's trusted CA bundle (`uc2-trusted-ca`), which signs the gateway's certificate.
 - It authenticates with the pod's **service account token**, sent as `Bearer`, from a refreshed header file.
 - It routes with `X-MLFLOW-WORKSPACE: uc2-rhoai` and `x-mlflow-experiment-id`.
 - `pii_redaction` removes SSNs before export.

@@ -114,7 +114,7 @@ See [docs/configuration.md](docs/configuration.md).
 uc1-rhoai/
 ├── config.env.example      # copy to config.env (gitignored): endpoint, model, Secret name
 ├── Makefile                # check / bootstrap / deploy / build / rollout / up / port-forward / demo / verify / down
-├── openshift/template.yaml # SA, least-privilege Role, service CA ConfigMap, BuildConfig, 2 Deployments, Services
+├── openshift/template.yaml # SA, least-privilege Role, trusted CA ConfigMap, BuildConfig, 2 Deployments, Services
 ├── relay/                  # Relay policies: OTLP over TLS + header_file auth (+ pii_redaction)
 ├── agent/                  # same agent as uc1-community + OpenShift AI auth/workspace/TLS wiring
 │   └── src/customer_lookup_agent/

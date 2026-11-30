@@ -30,7 +30,7 @@ service_version = "uc1-rhoai"
 scheduled_delay_millis = 500
 timeout_millis = 10000
 
-# Trust the CA that signs MLflow's certificate (OpenShift service CA), when set.
+# Trust the CA bundle that signs the gateway's certificate (the cluster's trusted CA bundle), when set.
 # begin-optional: MLFLOW_OTLP_CA_CERT
 [components.config.opentelemetry.endpoints.tls]
 certificate = "${MLFLOW_OTLP_CA_CERT}"

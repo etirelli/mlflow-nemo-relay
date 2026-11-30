@@ -94,7 +94,7 @@ uc2-rhoai/
 ├── config.env.example        # copy to config.env (gitignored)
 ├── Makefile                  # check / bootstrap / deploy / build / rollout / up / port-forward / scenarios / eval / verify / down
 ├── openshift/
-│   ├── template.yaml         # SAs uc2-agent + uc2-evaluator, Roles, service CA, BuildConfig, Deployments v1/v2, Services
+│   ├── template.yaml         # SAs uc2-agent + uc2-evaluator, Roles, trusted CA, BuildConfig, Deployments v1/v2, Services
 │   └── eval-job.yaml         # evaluation Job (one per `make eval`)
 ├── relay/plugins.toml        # OTLP over TLS + header_file auth + workspace + pii_redaction
 ├── agent/src/support_agent/  # uc2-community agent + OpenShift AI auth/TLS/workspace wiring

@@ -50,4 +50,4 @@ OpenShift AI Observability
 - The 3 RHOAI auth tests from `uc2-rhoai` (`tests/test_rhoai_auth.py`):
   - the bearer header file follows token rotation;
   - the TLS block is optional;
-  - the agent finds MLflow's OTLP route on both OpenShift AI 3.6 (service root) and 3.7 (`/mlflow` prefix).
+  - the OTLP endpoint goes through the OpenShift AI gateway (`<gateway>/mlflow/v1/traces`).

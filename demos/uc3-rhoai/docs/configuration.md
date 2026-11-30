@@ -28,7 +28,8 @@ The policy versions themselves are code (`policy.py`), one Deployment each.
 | `ServiceAccount uc3-agent` + `Role/RoleBinding uc3-trace-writer` | All three policy Deployments: `get`, `update` on `TRACE_EXPERIMENT` only |
 | `ServiceAccount uc3-evaluator` + `Role/RoleBinding uc3-evaluator` | Evaluation Job: experiments and datasets in the workspace (project-wide because of the MLflow artifact-path issue; see `uc2-rhoai`) |
 | `Role/RoleBinding uc3-metrics-reader` | Evaluation Job: `get pods`, `get pods.metrics.k8s.io` in `NAMESPACE` (the cluster Prometheus tenancy port) |
-| `ConfigMap uc3-service-ca` | Injected service CA, trusted for MLflow and thanos-querier TLS |
+| `ConfigMap uc3-trusted-ca` | Injected cluster trusted CA bundle, which signs the gateway's certificate (MLflow) |
+| `ConfigMap uc3-service-ca` | Injected service CA, trusted for thanos-querier TLS (cluster Prometheus) |
 | `ConfigMap uc3-llm` | `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `REFUND_LIMIT` |
 | `ImageStream` + `BuildConfig uc3-agent` | In-cluster build (`make build`) |
 | `Deployment`/`Service uc3-agent-policy-v1/v2/v3` | The agent under each policy (`POLICY_VERSION`) |
@@ -52,7 +53,7 @@ Apply it with `make monitoring-access` (cluster admin). `make up` runs it.
 | Image / service account | `uc3-agent:latest` / `uc3-evaluator` |
 | Policies | `http://uc3-agent-policy-v1:8000`, `…-v2`, `…-v3` (in-cluster) |
 | Judge | `uc3-llm` ConfigMap plus the LLM Secret |
-| MLflow | In-cluster URI, workspace, token file, service CA |
+| MLflow | The OpenShift AI gateway URI, workspace, token file, trusted CA bundle |
 | RHOAI metrics | `PROMETHEUS_URL` (proxy route), `PROMETHEUS_NAMESPACE=redhat-ods-monitoring`, `AGENT_METRICS_SELECTOR=policy="{policy}",k8s_namespace_name="<ns>"`, token file |
 | Cluster metrics | `CLUSTER_PROMETHEUS_URL=https://thanos-querier.openshift-monitoring.svc:9092`, `CLUSTER_PROMETHEUS_NAMESPACE=<ns>`, service CA |
 | Load | `LOAD_ROUNDS`, `EVAL_WORKERS` |

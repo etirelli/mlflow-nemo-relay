@@ -18,14 +18,11 @@ import base64
 import logging
 import os
 import re
-import ssl
 import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-import urllib.error
-import urllib.request
 from urllib.parse import urlparse
 
 import nemo_relay
@@ -102,64 +99,25 @@ def resolve_experiment_id(settings: Settings, attempts: int = 30, delay: float =
     raise RuntimeError(f"Could not resolve MLflow experiment: {last_error}")
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):  # report 3xx as-is instead of following it
-        return None
+def otlp_traces_endpoint(settings: Settings) -> str:
+    """MLflow's OTLP endpoint: the explicit setting, else ``<tracking URI>/v1/traces``.
 
-
-def _otlp_route_exists(url: str, headers: dict[str, str], ca_cert: str | None) -> bool | None:
-    """POST an empty OTLP body to ``url``: False on 404, True on any other HTTP status.
-
-    MLflow rejects the empty body (400) without storing anything. Returns None when the
-    server can't be reached at all.
-    """
-    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
-    if url.startswith("https") and ca_cert:
-        handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca_cert)))
-    request = urllib.request.Request(
-        url, data=b"", method="POST", headers={"Content-Type": "application/x-protobuf", **headers}
-    )
-    try:
-        with urllib.request.build_opener(*handlers).open(request, timeout=10):
-            return True
-    except urllib.error.HTTPError as exc:
-        return exc.code != 404
-    except (urllib.error.URLError, OSError):
-        return None
-
-
-def otlp_traces_endpoint(settings: Settings, probe_headers: dict[str, str] | None = None) -> str:
-    """MLflow's OTLP endpoint: the explicit setting, else whichever route the server has.
-
-    Where the route lives depends on the MLflow version in OpenShift AI:
-
-    * 3.6 (MLflow 3.15): at the service root, outside the ``--static-prefix``:
-      ``https://<svc>:8443/v1/traces``; ``/mlflow/v1/traces`` returns 404.
-    * 3.7 (MLflow 3.17): under the prefix, next to the REST API:
-      ``https://<svc>:8443/mlflow/v1/traces``; ``/v1/traces`` returns 404.
-
-    So the agent probes the prefixed route first, then the root one, and uses the first
-    that doesn't answer 404. The probe must be authenticated (MLflow answers 401 before
-    routing), so callers pass the export headers. If neither can be confirmed, it falls
-    back to the root route (OpenShift AI 3.6 behavior).
+    The tracking URI is MLflow behind the OpenShift AI gateway (``https://<gateway>/mlflow``).
+    The gateway serves OTLP at ``/mlflow/v1/traces`` on every version, although the MLflow
+    service's own route moved between OpenShift AI 3.6 and 3.7 (RMF-2).
     """
     if settings.mlflow_otlp_endpoint:
         return settings.mlflow_otlp_endpoint
-    parsed = urlparse(settings.mlflow_tracking_uri)
-    root = f"{parsed.scheme}://{parsed.netloc}/v1/traces"
-    prefixed = settings.mlflow_tracking_uri.rstrip("/") + "/v1/traces"
-    if prefixed == root or probe_headers is None:
-        return root
-    for candidate in (prefixed, root):
-        if _otlp_route_exists(candidate, probe_headers, settings.mlflow_ca_cert):
-            log.info("MLflow OTLP route: %s", candidate)
-            return candidate
-    log.warning("Could not confirm MLflow's OTLP route; using %s", root)
-    return root
+    return settings.mlflow_tracking_uri.rstrip("/") + "/v1/traces"
 
 
 def configure_mlflow_routing(settings: Settings) -> str:
     """Prepare MLflow client auth and export the env vars that the Relay TOML references."""
+    if not settings.mlflow_tracking_uri:
+        raise RuntimeError(
+            "MLFLOW_TRACKING_URI is required: MLflow through the OpenShift AI gateway "
+            "(https://<gateway>/mlflow). `make deploy` sets it from the data science gateway route."
+        )
     os.environ.setdefault("RELAY_TELEMETRY_DIR", "/app/telemetry")
     os.environ.setdefault("AGENT_VERSION", settings.agent_version)
     os.environ.setdefault("POLICY_VERSION", settings.policy_version)
@@ -178,7 +136,6 @@ def configure_mlflow_routing(settings: Settings) -> str:
         header.start()
         os.environ["MLFLOW_OTLP_AUTH_HEADER_FILE"] = str(header.path)
         os.environ["MLFLOW_TRACKING_TOKEN"] = header.token()  # MLflow client, startup calls only
-        auth_header = f"Bearer {header.token()}"
     else:
         # Fallback: basic auth (upstream MLflow), as in the community demo.
         user = os.environ.get("MLFLOW_TRACKING_USERNAME")
@@ -191,18 +148,12 @@ def configure_mlflow_routing(settings: Settings) -> str:
         path = Path(tempfile.gettempdir()) / "relay-mlflow-authorization"
         token = base64.b64encode(f"{user}:{password}".encode()).decode()
         _write_private(path, f"Basic {token}")
-        auth_header = f"Basic {token}"
         os.environ["MLFLOW_OTLP_AUTH_HEADER_FILE"] = str(path)
 
     experiment_id = resolve_experiment_id(settings)
     parsed = urlparse(settings.mlflow_tracking_uri)
     os.environ["MLFLOW_OTLP_HOST"] = parsed.hostname or "localhost"
-    probe_headers = {
-        "Authorization": auth_header,
-        "X-MLFLOW-WORKSPACE": os.environ["MLFLOW_OTLP_WORKSPACE"],
-        "x-mlflow-experiment-id": experiment_id,
-    }
-    os.environ["MLFLOW_OTLP_TRACES_ENDPOINT"] = otlp_traces_endpoint(settings, probe_headers)
+    os.environ["MLFLOW_OTLP_TRACES_ENDPOINT"] = otlp_traces_endpoint(settings)
     os.environ["MLFLOW_OTLP_EXPERIMENT_ID"] = experiment_id
     return experiment_id
 

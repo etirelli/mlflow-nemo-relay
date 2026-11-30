@@ -19,7 +19,7 @@ flowchart LR
     end
 
     agent_graph -->|"HTTPS, OpenAI API"| llm[("LLM endpoint<br/>(config.env)")]
-    otel -->|"HTTPS (service CA)<br/>POST /v1/traces<br/>Authorization: Bearer …<br/>X-MLFLOW-WORKSPACE: uc1-rhoai<br/>x-mlflow-experiment-id"| mlflow
+    otel -->|"HTTPS via the OpenShift AI gateway<br/>POST /mlflow/v1/traces<br/>Authorization: Bearer …<br/>X-MLFLOW-WORKSPACE: uc1-rhoai<br/>x-mlflow-experiment-id"| mlflow
 
     subgraph rhoai["redhat-ods-applications"]
         mlflow["MLflow (OpenShift AI)<br/>--app-name kubernetes-auth<br/>--enable-workspaces"]
@@ -47,8 +47,8 @@ MLFLOW_K8S_AUTH_AUTHORIZATION_MODE=self_subject_access_review
 | Workspace | `X-MLFLOW-WORKSPACE: <namespace>`. A workspace is a namespace. | `MLFLOW_WORKSPACE` = the project. Relay sends the header through `header_env`. |
 | Authorization | RBAC on `experiments.mlflow.kubeflow.org` in that namespace. OTLP ingestion needs `update` on the experiment, resolved from `x-mlflow-experiment-id`. | Role `uc1-trace-writer`: `get`, `update` with `resourceNames` set to the two demo experiments |
 | Experiment routing | `x-mlflow-experiment-id` | The agent resolves its experiment name to an id at startup. |
-| Transport | HTTPS on `mlflow.redhat-ods-applications.svc:8443`, signed by the OpenShift service CA | The `uc1-service-ca` ConfigMap (CA bundle injected by OpenShift), used by Relay's `tls.certificate` and by the MLflow client |
-| Paths | The REST API is under `/mlflow` (static prefix). **OTLP depends on the version:** `…:8443/v1/traces`, without the prefix, on OpenShift AI 3.6; `…:8443/mlflow/v1/traces` on 3.7. | `MLFLOW_TRACKING_URI=…:8443/mlflow`. At startup the agent probes `<tracking URI>/v1/traces`, then `…:8443/v1/traces`, and uses the first that doesn't answer 404 (logged as `MLflow OTLP route: …`). `MLFLOW_OTLP_ENDPOINT` overrides it. |
+| Transport | HTTPS through the OpenShift AI gateway (`https://<gateway>/mlflow`, the same URL the dashboard uses), not the MLflow service. The gateway path stays the same on OpenShift AI 3.6 and 3.7, although the service's own OTLP route moved (RMF-2). | The `uc1-trusted-ca` ConfigMap (the cluster's trusted CA bundle, injected by OpenShift), used by Relay's `tls.certificate` and by the MLflow client. It includes the public roots that sign the gateway's certificate on ROSA, plus any custom CA configured for the cluster. |
+| Paths | REST and OTLP are both under the gateway's `/mlflow` path. | `MLFLOW_TRACKING_URI=https://<gateway>/mlflow` (`make deploy` sets it from the `data-science-gateway` route), so OTLP is `…/mlflow/v1/traces`. `MLFLOW_OTLP_ENDPOINT` overrides it. |
 | Browser and laptop access | The `data-science-gateway` route (`rh-ai.apps…/mlflow`) with OpenShift login. Unauthenticated requests are redirected. | The UI links and `make verify` go through it, using your user token. |
 
 ### Least privilege, validated live

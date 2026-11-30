@@ -32,13 +32,9 @@ class Settings:
 
     # MLflow in OpenShift AI, as seen from inside the cluster (includes the /mlflow prefix).
     mlflow_tracking_uri: str = field(
-        default_factory=lambda: _env(
-            "MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc:8443/mlflow"
-        )
+        default_factory=lambda: _env("MLFLOW_TRACKING_URI", "")
     )
-    # OTLP trace endpoint. Empty = detected at startup: OpenShift AI 3.7 serves it under the
-    # /mlflow prefix (https://<svc>:8443/mlflow/v1/traces), 3.6 at the service root
-    # (https://<svc>:8443/v1/traces). See relay_runtime.otlp_traces_endpoint.
+    # OTLP trace endpoint. Empty = <tracking URI>/v1/traces, through the OpenShift AI gateway.
     mlflow_otlp_endpoint: str = field(default_factory=lambda: _env("MLFLOW_OTLP_ENDPOINT", ""))
     # Browser-facing MLflow URL used for links in the chat UI.
     mlflow_public_uri: str = field(default_factory=lambda: _env("MLFLOW_PUBLIC_URI", ""))
@@ -49,7 +45,7 @@ class Settings:
     )
     # Bearer token file, e.g. the pod's auto-rotated service account token.
     mlflow_token_file: str = field(default_factory=lambda: _env("MLFLOW_TRACKING_TOKEN_FILE", ""))
-    # CA bundle that signs the MLflow server certificate (OpenShift service CA).
+    # CA bundle that signs the gateway's certificate (the cluster's trusted CA bundle).
     mlflow_ca_cert: str = field(default_factory=lambda: _env("MLFLOW_TRACKING_SERVER_CERT_PATH", ""))
 
     tool_timeout_seconds: float = field(default_factory=lambda: float(_env("TOOL_TIMEOUT_SECONDS", "2.0")))

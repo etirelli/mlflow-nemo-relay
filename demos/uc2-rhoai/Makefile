@@ -20,12 +20,14 @@ V2_LOCAL_PORT ?= 8001
 
 MLFLOW_PUBLIC_URI ?= $(shell h=$$($(OC) get route data-science-gateway -n openshift-ingress \
   -o jsonpath='{.spec.host}' 2>/dev/null); [ -n "$$h" ] && echo "https://$$h/mlflow")
+# Agents and evaluation Jobs reach MLflow through the gateway too (the same on 3.6 and 3.7).
+MLFLOW_TRACKING_URI ?= $(MLFLOW_PUBLIC_URI)
 
 define user_mlflow_env
 MLFLOW_TRACKING_URI=$(MLFLOW_PUBLIC_URI) MLFLOW_TRACKING_TOKEN=$$($(OC) whoami -t) MLFLOW_WORKSPACE=$(NAMESPACE) MLFLOW_DISABLE_AGENT_HINT=1
 endef
 
-TEMPLATE_ARGS := --param-file=$(CONFIG) --ignore-unknown-parameters -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),unused)
+TEMPLATE_ARGS := --param-file=$(CONFIG) --ignore-unknown-parameters -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),unused) -p MLFLOW_TRACKING_URI=$(or $(MLFLOW_TRACKING_URI),unused)
 
 .PHONY: help check bootstrap deploy build rollout up port-forward stop-port-forward scenarios eval \
         evidence verify demo logs status down clean test lint
@@ -90,7 +92,7 @@ scenarios: ## Send the demo scenarios to both agent versions (needs port-forward
 eval: ## Evaluate v1 vs v2 as an in-cluster Job (code scorers + LLM judge), logs to MLflow
 	@run=$$(date +%Y%m%d%H%M%S); \
 	$(OC) process -f openshift/eval-job.yaml --param-file=$(CONFIG) --ignore-unknown-parameters \
-	  -p RUN_ID=$$run -p EVAL_ARGS="$(if $(filter scripted,$(LLM_PROVIDER)),--no-judge,)" \
+	  -p MLFLOW_TRACKING_URI=$(MLFLOW_TRACKING_URI) -p RUN_ID=$$run -p EVAL_ARGS="$(if $(filter scripted,$(LLM_PROVIDER)),--no-judge,)" \
 	  | $(OC) create -n $(NAMESPACE) -f - && \
 	echo "waiting for job uc2-eval-$$run ..." && \
 	$(OC) wait -n $(NAMESPACE) --for=condition=Ready pod -l job-name=uc2-eval-$$run --timeout=300s >/dev/null 2>&1; \

@@ -28,7 +28,7 @@ agents restart.
 |---|---|
 | `ServiceAccount uc2-agent` + `Role/RoleBinding uc2-trace-writer` | Agents: `get`, `update` on `TRACE_EXPERIMENT` only |
 | `ServiceAccount uc2-evaluator` + `Role/RoleBinding uc2-evaluator` | Evaluation Job: experiments `get`, `update` (project-wide, see below), plus datasets `get`, `list`, `create`, `update` |
-| `ConfigMap uc2-service-ca` | Injected service CA, trusted for MLflow TLS |
+| `ConfigMap uc2-trusted-ca` | Injected cluster trusted CA bundle, which signs the gateway's certificate |
 | `ConfigMap uc2-llm` | `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `POLICY_VERSION`, `REFUND_LIMIT` |
 | `ImageStream` + `BuildConfig uc2-agent` | In-cluster build (`make build`). The image includes the `eval` extra. |
 | `Deployment`/`Service uc2-agent-v1`, `uc2-agent-v2` | The agents. `AGENT_VERSION` selects the prompt and tools. |
@@ -52,7 +52,7 @@ agents restart.
 | Agents | `http://uc2-agent-v1:8000`, `http://uc2-agent-v2:8000` (in-cluster) |
 | Judge model / URL | `uc2-llm` ConfigMap (`LLM_MODEL`, `LLM_BASE_URL`) |
 | Judge key | The LLM Secret (`OPENAI_API_KEY`) |
-| MLflow | `MLFLOW_TRACKING_URI` (in-cluster), `MLFLOW_WORKSPACE`, the token file, the service CA |
+| MLflow | `MLFLOW_TRACKING_URI` (the OpenShift AI gateway), `MLFLOW_WORKSPACE`, the token file, the trusted CA bundle |
 | Concurrency | `EVAL_WORKERS` (default 4) |
 
 Follow a run with `oc logs -n <ns> -f job/uc2-eval-<id>`. List runs with

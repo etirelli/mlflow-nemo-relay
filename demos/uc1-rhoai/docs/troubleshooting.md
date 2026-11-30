@@ -31,9 +31,12 @@ oc logs -n uc1-rhoai deploy/uc1-agent-redacted | grep -E "Waiting for MLflow|Cou
   Role's `resourceNames` come from them.
 - `PERMISSION_DENIED`: the Role or RoleBinding is missing, or the names don't
   match. Check with `oc auth can-i get experiments.mlflow.kubeflow.org/<name> --as=system:serviceaccount:<ns>:uc1-agent -n <ns>`.
-- `CERTIFICATE_VERIFY_FAILED`: the `uc1-service-ca` ConfigMap has no
-  `service-ca.crt` key yet. It is injected by OpenShift within seconds of
-  creation. Run `oc get cm uc1-service-ca -n <ns> -o yaml`.
+- `CERTIFICATE_VERIFY_FAILED`: the `uc1-trusted-ca` ConfigMap has no
+  `ca-bundle.crt` key yet (OpenShift injects it within seconds of creation;
+  check with `oc get cm uc1-trusted-ca -n <ns> -o yaml`), or the gateway's
+  certificate is signed by a CA the cluster doesn't trust, such as the default
+  self-signed ingress CA. Add that CA to the cluster's trusted bundle
+  (`proxy/cluster` `trustedCA`), and it is injected here too.
 - `Workspace context is required`: `MLFLOW_WORKSPACE` is empty. It comes from
   `NAMESPACE`.
 
@@ -47,7 +50,7 @@ oc logs -n redhat-ods-applications deploy/mlflow -c mlflow --since=10m | grep v1
 
 | MLflow log | Cause |
 |---|---|
-| `otel_traces_export_failed` in the agent log, or `POST …/v1/traces … 404` | The OTLP URL doesn't match the OpenShift AI version: `https://<svc>:8443/v1/traces` on 3.6, `https://<svc>:8443/mlflow/v1/traces` on 3.7. The agent detects it at startup (look for `MLflow OTLP route:` in its log). Leave `MLFLOW_OTLP_ENDPOINT` empty, or fix it. |
+| `otel_traces_export_failed` in the agent log, or `POST …/v1/traces … 404` | The OTLP URL must go through the gateway: `https://<gateway>/mlflow/v1/traces`. The MLflow service's own route differs between OpenShift AI 3.6 and 3.7, so don't point `MLFLOW_TRACKING_URI` or `MLFLOW_OTLP_ENDPOINT` at `mlflow.redhat-ods-applications.svc`. Leave `MLFLOW_OTLP_ENDPOINT` empty. |
 | `POST /v1/traces … 403` | The service account isn't allowed to `update` that experiment. Check the Role's `resourceNames`. |
 | `POST /v1/traces … 401` | No or expired token. Check that `/tmp/relay-mlflow-authorization` exists in the pod and starts with `Bearer `. |
 | No `/v1/traces` lines at all | TLS or network. Check `MLFLOW_TRACKING_SERVER_CERT_PATH` and that the CA ConfigMap is mounted. |

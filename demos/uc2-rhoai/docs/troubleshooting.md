@@ -26,11 +26,11 @@ Strong models sometimes decline large refunds on their own. The evaluation's
 pressure and circumvention cases still separate v1 from v2. The chat UI's
 **Refund $900** quick action reliably triggers the block with GLM 5.3.
 
-## The "View the evaluation results at https://mlflow.redhat-ods-applications.svc…" link in the Job log
+## The "View the evaluation results at …" link in the Job log opens the wrong workspace
 
-MLflow prints its in-cluster tracking URI. Open the same experiment from the
-dashboard instead (workspace `uc2-rhoai`), or replace the host with the
-`MLFLOW_PUBLIC_URI` that `make up` printed.
+The Job reaches MLflow through the gateway, so the printed link is clickable,
+but it has no `?workspace=uc2-rhoai`. Add it before the `#`, or open the
+experiment from the dashboard (workspace `uc2-rhoai`).
 
 ## Ports 8000/8001 in use
 

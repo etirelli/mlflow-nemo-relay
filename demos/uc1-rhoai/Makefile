@@ -21,6 +21,8 @@ BASELINE_LOCAL_PORT ?= 8001
 # Browser/laptop-facing MLflow URL: the OpenShift AI data science gateway, unless set in config.env.
 MLFLOW_PUBLIC_URI ?= $(shell h=$$($(OC) get route data-science-gateway -n openshift-ingress \
   -o jsonpath='{.spec.host}' 2>/dev/null); [ -n "$$h" ] && echo "https://$$h/mlflow")
+# Agents and evaluation Jobs reach MLflow through the gateway too (the same on 3.6 and 3.7).
+MLFLOW_TRACKING_URI ?= $(MLFLOW_PUBLIC_URI)
 
 # The laptop talks to MLflow as the logged-in OpenShift user.
 define user_mlflow_env
@@ -53,7 +55,7 @@ bootstrap: ## Create the demo experiments in the MLflow workspace (as you, the c
 
 deploy: ## Apply the OpenShift Template with the parameters from config.env
 	$(OC) process -f openshift/template.yaml --param-file=$(CONFIG) --ignore-unknown-parameters \
-	  -p MLFLOW_PUBLIC_URI=$(MLFLOW_PUBLIC_URI) \
+	  -p MLFLOW_PUBLIC_URI=$(MLFLOW_PUBLIC_URI) -p MLFLOW_TRACKING_URI=$(MLFLOW_TRACKING_URI) \
 	  | $(OC) apply -n $(NAMESPACE) -f -
 
 build: ## Build the agent image in-cluster from the local sources
@@ -110,7 +112,7 @@ status: ## Show the demo resources
 
 down: stop-port-forward ## Delete the demo resources (keeps the namespace, LLM Secret and MLflow experiments)
 	$(OC) process -f openshift/template.yaml --param-file=$(CONFIG) --ignore-unknown-parameters \
-	  -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),unused) \
+	  -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),unused) -p MLFLOW_TRACKING_URI=$(or $(MLFLOW_TRACKING_URI),unused) \
 	  | $(OC) delete -n $(NAMESPACE) --ignore-not-found -f -
 
 clean: down ## Also delete the collected evidence
@@ -121,5 +123,5 @@ test: ## Run the offline test suite (no cluster needed; uses uv)
 
 lint: ## Validate the OpenShift Template renders with config.env (client-side)
 	$(OC) process -f openshift/template.yaml --param-file=$(CONFIG) --ignore-unknown-parameters \
-	  -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),https://example/mlflow) \
+	  -p MLFLOW_PUBLIC_URI=$(or $(MLFLOW_PUBLIC_URI),https://example/mlflow) -p MLFLOW_TRACKING_URI=$(or $(MLFLOW_TRACKING_URI),https://example/mlflow) \
 	  | $(OC) apply --dry-run=server -n $(NAMESPACE) -f -

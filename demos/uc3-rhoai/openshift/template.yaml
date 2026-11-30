@@ -37,12 +37,12 @@ parameters:
     description: "'openai' (any OpenAI-compatible endpoint) or 'scripted' (no LLM)"
     value: openai
   - name: MLFLOW_TRACKING_URI
-    description: MLflow as seen from inside the cluster (OpenShift AI service, with the /mlflow prefix)
-    value: https://mlflow.redhat-ods-applications.svc:8443/mlflow
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
   - name: MLFLOW_OTLP_ENDPOINT
     description: >-
-      MLflow OTLP trace endpoint. Empty = detected at startup: under the /mlflow prefix on
-      OpenShift AI 3.7 (MLflow 3.17), at the service root on 3.6 (MLflow 3.15).
+      MLflow OTLP trace endpoint. Empty = MLFLOW_TRACKING_URI + /v1/traces (through the gateway,
+      the same on OpenShift AI 3.6 and 3.7).
     value: ""
   - name: MLFLOW_PUBLIC_URI
     description: Browser-facing MLflow URL (OpenShift AI gateway), used for links in the chat UI
@@ -160,7 +160,17 @@ objects:
     subjects:
       - {kind: ServiceAccount, name: uc3-evaluator, namespace: "${NAMESPACE}"}
 
-  # OpenShift injects the service CA bundle (signs mlflow.redhat-ods-applications.svc).
+  # OpenShift injects the cluster's trusted CA bundle (public roots plus any custom CA), which
+  # signs the OpenShift AI gateway's certificate. Agents and evaluation Jobs reach MLflow there.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc3-trusted-ca
+      labels:
+        app.kubernetes.io/part-of: uc3-rhoai
+        config.openshift.io/inject-trusted-cabundle: "true"
+
+  # OpenShift injects the service CA bundle (signs the cluster Prometheus thanos-querier service).
   - apiVersion: v1
     kind: ConfigMap
     metadata:
@@ -237,13 +247,13 @@ objects:
                 - {name: MLFLOW_PUBLIC_URI, value: "${MLFLOW_PUBLIC_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/trusted-ca/ca-bundle.crt}
                 - {name: TOOL_TIMEOUT_SECONDS, value: "${TOOL_TIMEOUT_SECONDS}"}
                 - {name: PUBLIC_POLICY_V1_URL, value: "http://localhost:${POLICY_V1_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V2_URL, value: "http://localhost:${POLICY_V2_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V3_URL, value: "http://localhost:${POLICY_V3_LOCAL_PORT}"}
               volumeMounts:
-                - {name: service-ca, mountPath: /etc/uc3/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc3/trusted-ca, readOnly: true}
                 - {name: telemetry, mountPath: /app/telemetry}
               readinessProbe:
                 httpGet: {path: /healthz, port: http}
@@ -258,8 +268,8 @@ objects:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
           volumes:
-            - name: service-ca
-              configMap: {name: uc3-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc3-trusted-ca}
             - name: telemetry
               emptyDir: {}
 
@@ -304,13 +314,13 @@ objects:
                 - {name: MLFLOW_PUBLIC_URI, value: "${MLFLOW_PUBLIC_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/trusted-ca/ca-bundle.crt}
                 - {name: TOOL_TIMEOUT_SECONDS, value: "${TOOL_TIMEOUT_SECONDS}"}
                 - {name: PUBLIC_POLICY_V1_URL, value: "http://localhost:${POLICY_V1_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V2_URL, value: "http://localhost:${POLICY_V2_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V3_URL, value: "http://localhost:${POLICY_V3_LOCAL_PORT}"}
               volumeMounts:
-                - {name: service-ca, mountPath: /etc/uc3/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc3/trusted-ca, readOnly: true}
                 - {name: telemetry, mountPath: /app/telemetry}
               readinessProbe:
                 httpGet: {path: /healthz, port: http}
@@ -325,8 +335,8 @@ objects:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
           volumes:
-            - name: service-ca
-              configMap: {name: uc3-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc3-trusted-ca}
             - name: telemetry
               emptyDir: {}
 
@@ -371,13 +381,13 @@ objects:
                 - {name: MLFLOW_PUBLIC_URI, value: "${MLFLOW_PUBLIC_URI}"}
                 - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
                 - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
-                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/service-ca/service-ca.crt}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc3/trusted-ca/ca-bundle.crt}
                 - {name: TOOL_TIMEOUT_SECONDS, value: "${TOOL_TIMEOUT_SECONDS}"}
                 - {name: PUBLIC_POLICY_V1_URL, value: "http://localhost:${POLICY_V1_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V2_URL, value: "http://localhost:${POLICY_V2_LOCAL_PORT}"}
                 - {name: PUBLIC_POLICY_V3_URL, value: "http://localhost:${POLICY_V3_LOCAL_PORT}"}
               volumeMounts:
-                - {name: service-ca, mountPath: /etc/uc3/service-ca, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc3/trusted-ca, readOnly: true}
                 - {name: telemetry, mountPath: /app/telemetry}
               readinessProbe:
                 httpGet: {path: /healthz, port: http}
@@ -392,8 +402,8 @@ objects:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
           volumes:
-            - name: service-ca
-              configMap: {name: uc3-service-ca}
+            - name: trusted-ca
+              configMap: {name: uc3-trusted-ca}
             - name: telemetry
               emptyDir: {}
 
