@@ -39,14 +39,54 @@ def test_tls_block_is_optional(otlp_receiver, monkeypatch, tmp_path):
     assert f'certificate = "{ca}"' in rendered
 
 
-def test_otlp_endpoint_is_not_under_the_static_prefix(monkeypatch):
+def test_otlp_endpoint_follows_the_route_the_server_has(monkeypatch):
+    """OpenShift AI 3.6 serves OTLP at the service root, 3.7 under the /mlflow prefix."""
     from dataclasses import replace
 
+    from support_agent import relay_runtime
     from support_agent.relay_runtime import otlp_traces_endpoint
     from support_agent.settings import get_settings
 
-    settings = replace(
-        get_settings(), mlflow_tracking_uri="https://mlflow.redhat-ods-applications.svc:8443/mlflow"
-    )
-    assert otlp_traces_endpoint(settings) == "https://mlflow.redhat-ods-applications.svc:8443/v1/traces"
-    assert otlp_traces_endpoint(replace(settings, mlflow_otlp_endpoint="https://x/otlp")) == "https://x/otlp"
+    svc = "https://mlflow.redhat-ods-applications.svc:8443"
+    settings = replace(get_settings(), mlflow_tracking_uri=svc + "/mlflow", mlflow_otlp_endpoint="")
+    headers = {"Authorization": "Bearer t"}
+
+    def server(routes):
+        probed = []
+
+        def exists(url, _headers, _ca):
+            probed.append(url)
+            return url in routes
+
+        monkeypatch.setattr(relay_runtime, "_otlp_route_exists", exists)
+        return probed
+
+    server({svc + "/mlflow/v1/traces"})  # 3.7
+    assert otlp_traces_endpoint(settings, headers) == svc + "/mlflow/v1/traces"
+    probed = server({svc + "/v1/traces"})  # 3.6
+    assert otlp_traces_endpoint(settings, headers) == svc + "/v1/traces"
+    assert probed == [svc + "/mlflow/v1/traces", svc + "/v1/traces"]
+    server(set())  # unreachable: fall back to the 3.6 layout
+    assert otlp_traces_endpoint(settings, headers) == svc + "/v1/traces"
+    # An explicit setting wins, with no probe.
+    probed = server(set())
+    assert otlp_traces_endpoint(replace(settings, mlflow_otlp_endpoint="https://x/otlp"), headers) == "https://x/otlp"
+    assert probed == []
+
+
+def test_otlp_probe_treats_only_404_as_missing(monkeypatch):
+    import io
+    import urllib.error
+
+    from support_agent import relay_runtime
+
+    def opener_raising(code):
+        class Opener:
+            def open(self, request, timeout):
+                raise urllib.error.HTTPError(request.full_url, code, "x", {}, io.BytesIO(b""))
+
+        return lambda *handlers: Opener()
+
+    for code, expected in ((404, False), (400, True), (401, True), (403, True), (302, True)):
+        monkeypatch.setattr(relay_runtime.urllib.request, "build_opener", opener_raising(code))
+        assert relay_runtime._otlp_route_exists("https://h/v1/traces", {}, None) is expected

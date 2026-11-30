@@ -48,7 +48,7 @@ MLFLOW_K8S_AUTH_AUTHORIZATION_MODE=self_subject_access_review
 | Authorization | RBAC on `experiments.mlflow.kubeflow.org` in that namespace. OTLP ingestion needs `update` on the experiment, resolved from `x-mlflow-experiment-id`. | Role `uc1-trace-writer`: `get`, `update` with `resourceNames` set to the two demo experiments |
 | Experiment routing | `x-mlflow-experiment-id` | The agent resolves its experiment name to an id at startup. |
 | Transport | HTTPS on `mlflow.redhat-ods-applications.svc:8443`, signed by the OpenShift service CA | The `uc1-service-ca` ConfigMap (CA bundle injected by OpenShift), used by Relay's `tls.certificate` and by the MLflow client |
-| Paths | The REST API is under `/mlflow` (static prefix). **OTLP is at `/v1/traces`, without the prefix.** | `MLFLOW_TRACKING_URI=…:8443/mlflow`. The OTLP endpoint is derived as `…:8443/v1/traces`. |
+| Paths | The REST API is under `/mlflow` (static prefix). **OTLP depends on the version:** `…:8443/v1/traces`, without the prefix, on OpenShift AI 3.6; `…:8443/mlflow/v1/traces` on 3.7. | `MLFLOW_TRACKING_URI=…:8443/mlflow`. At startup the agent probes `<tracking URI>/v1/traces`, then `…:8443/v1/traces`, and uses the first that doesn't answer 404 (logged as `MLflow OTLP route: …`). `MLFLOW_OTLP_ENDPOINT` overrides it. |
 | Browser and laptop access | The `data-science-gateway` route (`rh-ai.apps…/mlflow`) with OpenShift login. Unauthenticated requests are redirected. | The UI links and `make verify` go through it, using your user token. |
 
 ### Least privilege, validated live

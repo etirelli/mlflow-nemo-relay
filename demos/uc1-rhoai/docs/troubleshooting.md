@@ -47,7 +47,7 @@ oc logs -n redhat-ods-applications deploy/mlflow -c mlflow --since=10m | grep v1
 
 | MLflow log | Cause |
 |---|---|
-| `POST /mlflow/v1/traces … 404`, "No Kubernetes authorization rule matched" | The OTLP URL includes the `/mlflow` prefix. It must be `https://<svc>:8443/v1/traces`. Leave `MLFLOW_OTLP_ENDPOINT` empty, or fix it. |
+| `otel_traces_export_failed` in the agent log, or `POST …/v1/traces … 404` | The OTLP URL doesn't match the OpenShift AI version: `https://<svc>:8443/v1/traces` on 3.6, `https://<svc>:8443/mlflow/v1/traces` on 3.7. The agent detects it at startup (look for `MLflow OTLP route:` in its log). Leave `MLFLOW_OTLP_ENDPOINT` empty, or fix it. |
 | `POST /v1/traces … 403` | The service account isn't allowed to `update` that experiment. Check the Role's `resourceNames`. |
 | `POST /v1/traces … 401` | No or expired token. Check that `/tmp/relay-mlflow-authorization` exists in the pod and starts with `Bearer `. |
 | No `/v1/traces` lines at all | TLS or network. Check `MLFLOW_TRACKING_SERVER_CERT_PATH` and that the CA ConfigMap is mounted. |

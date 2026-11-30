@@ -39,8 +39,8 @@ parameters:
     value: https://mlflow.redhat-ods-applications.svc:8443/mlflow
   - name: MLFLOW_OTLP_ENDPOINT
     description: >-
-      MLflow OTLP trace endpoint. Empty = derived from MLFLOW_TRACKING_URI's scheme and host
-      plus /v1/traces (the OTLP route is not under the /mlflow prefix).
+      MLflow OTLP trace endpoint. Empty = detected at startup: under the /mlflow prefix on
+      OpenShift AI 3.7 (MLflow 3.17), at the service root on 3.6 (MLflow 3.15).
     value: ""
   - name: MLFLOW_PUBLIC_URI
     description: Browser-facing MLflow URL (OpenShift AI gateway), used for links in the chat UI
