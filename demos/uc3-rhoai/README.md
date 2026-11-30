@@ -66,7 +66,9 @@ How to read it:
 - "Observe & monitor → Dashboard" is turned on in the OpenShift AI dashboard.
 - Two workarounds for RHOAI 3.6.0-ea.2 are part of the setup:
   - the evaluator gets a metrics read grant in `redhat-ods-monitoring`
-    (`openshift/monitoring-access.yaml`);
+    (`openshift/monitoring-access.yaml`). OpenShift AI 3.7 no longer needs it: the
+    evaluation queries the project first (`?namespace=uc3-rhoai`) and falls back to
+    `redhat-ods-monitoring` only when that returns nothing;
   - the stack's Thanos route is restricted to an IP allowlist
     ([observability-setup.md](docs/observability-setup.md), step 4).
 

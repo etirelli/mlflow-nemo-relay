@@ -251,10 +251,12 @@ def load(agent: Agent, rounds: int, workers: int) -> None:
 
 
 PROM_TOKEN_FILE = os.environ.get("PROMETHEUS_TOKEN_FILE", "")
-# The RHOAI stack relabels user-workload series to namespace="redhat-ods-monitoring" (the
-# collector's namespace), so its namespace proxy is queried with that namespace, and the
-# agents are selected by k8s_namespace_name instead (see OBS-2 in the repo's docs/product-gaps.md).
-PROM_NAMESPACE = os.environ.get("PROMETHEUS_NAMESPACE", "")
+# Namespaces to ask the RHOAI stack's namespace proxy for, tried in order until one returns data
+# (comma-separated). OpenShift AI 3.7 keeps namespace=<project> on user-workload series, so the
+# tenant-scoped query works. 3.6 relabels them to namespace="redhat-ods-monitoring" (OBS-2 in the
+# repo's docs/product-gaps.md), so the fallback queries that namespace. Either way the agents are
+# selected by k8s_namespace_name, which both versions set.
+PROM_NAMESPACES = [n.strip() for n in os.environ.get("PROMETHEUS_NAMESPACE", "").split(",")]
 CLUSTER_PROM_NAMESPACE = os.environ.get("CLUSTER_PROMETHEUS_NAMESPACE", "")
 PROM_CA = os.environ.get("PROMETHEUS_CA_FILE") or True
 CLUSTER_PROMETHEUS_URL = os.environ.get("CLUSTER_PROMETHEUS_URL", "")
@@ -265,8 +267,16 @@ POD_PREFIX = os.environ.get("AGENT_POD_PREFIX", "uc3-agent-policy-{policy}-")
 
 
 def prom(
-    query: str, at: float, base: str = PROMETHEUS_URL, verify=PROM_CA, namespace: str = PROM_NAMESPACE
+    query: str, at: float, base: str = PROMETHEUS_URL, verify=PROM_CA, namespace: str | None = None
 ) -> float | None:
+    """Instant query, trying each namespace in turn (PROMETHEUS_NAMESPACE) until one has data."""
+    for ns in PROM_NAMESPACES if namespace is None else [namespace]:
+        if (value := _prom_once(query, at, base, verify, ns)) is not None:
+            return value
+    return None
+
+
+def _prom_once(query: str, at: float, base: str, verify, namespace: str) -> float | None:
     """Instant query; namespace-scoped and token-authorized when configured."""
     headers, params = {}, {"query": query, "time": at}
     if PROM_TOKEN_FILE:
