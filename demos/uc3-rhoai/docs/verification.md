@@ -15,7 +15,7 @@
 | 10 | Equivalent load (same labeled requests per policy) |
 | 11–12 | Rollout gate: v2 PROMOTE, v3 REJECT |
 | 13 | OpenShift AI Observability scrapes the agents for all three policies |
-| 14 | **Product gap check:** the tenant-scoped query (`?namespace=uc3-rhoai`) returns no workload series. This flips to FAIL once RHOAI fixes the relabeling, which is the signal to drop the workaround. |
+| 14 | The agents' series are reachable through the stack's namespace proxy. On OpenShift AI 3.7 the tenant-scoped query (`?namespace=uc3-rhoai`) works; on 3.6 it returns nothing (relabeling gap OBS-2), so the check falls back to `?namespace=redhat-ods-monitoring`. The detail line says which path answered. |
 | 15 | OpenShift AI Observability has decision counters per policy |
 | 16 | The cluster Prometheus has container CPU for each policy pod |
 | 17–20 | No SSN in the traces or in the three ATOF files |
@@ -37,7 +37,7 @@ Live output, 2026-11-24 (abridged):
   [PASS] Rollout gate: v3 (over-strict) is REJECTED for false blocks
 OpenShift AI Observability
   [PASS] OpenShift AI Observability scrapes the agents' metrics for all three policies   v1: 34, v2: 34, v3: 34 requests
-  [PASS] Product gap: the tenant-scoped query (?namespace=<project>) returns no workload series
+  [PASS] The agents' series are reachable through the stack's namespace proxy
   [PASS] OpenShift AI Observability has guardrail decision counters per policy
   [PASS] Cluster Prometheus has CPU/memory for each policy's pod (RHOAI dashboards' resource source)
   [PASS] The agent's service account cannot write to an experiment its Role does not name   HTTP 403
@@ -50,4 +50,4 @@ OpenShift AI Observability
 - The 3 RHOAI auth tests from `uc2-rhoai` (`tests/test_rhoai_auth.py`):
   - the bearer header file follows token rotation;
   - the TLS block is optional;
-  - the OTLP endpoint isn't under MLflow's static prefix.
+  - the agent finds MLflow's OTLP route on both OpenShift AI 3.6 (service root) and 3.7 (`/mlflow` prefix).

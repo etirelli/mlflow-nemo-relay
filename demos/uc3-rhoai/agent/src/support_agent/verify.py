@@ -251,14 +251,16 @@ def _prom_query(base: str, query: str, token: str, namespace: str, verify=True) 
 def check_observability(report: Report, prom_url: str, cluster_url: str, token: str, namespace: str) -> None:
     """OpenShift AI Observability: the agents' metrics in the RHOAI stack; resources in cluster Prometheus.
 
-    RHOAI 3.6 relabels user-workload series to namespace="redhat-ods-monitoring", so the RHOAI
-    stack is queried in that namespace and the demo's series are selected by k8s_namespace_name.
+    OpenShift AI 3.7 keeps namespace=<project> on user-workload series, so the tenant-scoped
+    query (?namespace=<project>) works. 3.6 relabels them to namespace="redhat-ods-monitoring"
+    (OBS-2), so the stack is queried in that namespace instead. The demo's series are selected
+    by k8s_namespace_name, which both versions set.
     """
-    stack_ns = "redhat-ods-monitoring"
     sel = f'k8s_namespace_name="{namespace}"'
-    requests_ = _prom_query(
-        prom_url, f"sum by (policy) (uc3_chat_request_seconds_count{{{sel}}})", token, stack_ns
-    )
+    query = f"sum by (policy) (uc3_chat_request_seconds_count{{{sel}}})"
+    tenant = _prom_query(prom_url, query, token, namespace)
+    stack_ns = namespace if tenant else "redhat-ods-monitoring"
+    requests_ = tenant or _prom_query(prom_url, query, token, stack_ns)
     seen = {r["metric"].get("policy"): float(r["value"][1]) for r in requests_}
     report.check(
         "OpenShift AI Observability scrapes the agents' metrics for all three policies",
@@ -268,13 +270,14 @@ def check_observability(report: Report, prom_url: str, cluster_url: str, token: 
     decisions = _prom_query(
         prom_url, f"sum by (policy, decision) (uc3_guardrail_decisions_total{{{sel}}})", token, stack_ns
     )
-    tenant = _prom_query(prom_url, "count(uc3_chat_request_seconds_count)", token, namespace)
     report.check(
-        "Product gap: the tenant-scoped query (?namespace=<project>) returns no workload series",
-        not tenant,
-        "series are relabeled namespace=redhat-ods-monitoring (exported_namespace keeps the project)"
-        if not tenant
-        else "tenant path now returns the series: the RHOAI relabeling gap looks fixed",
+        "The agents' series are reachable through the stack's namespace proxy",
+        bool(requests_),
+        f"tenant-scoped query ?namespace={namespace} (OpenShift AI 3.7: relabeling gap OBS-2 fixed)"
+        if tenant
+        else "via ?namespace=redhat-ods-monitoring (OpenShift AI 3.6: OBS-2 relabeling workaround)"
+        if requests_
+        else "no uc3_* series on either path",
     )
     labels = sorted(
         f"{r['metric'].get('policy')}/{r['metric'].get('decision')}={float(r['value'][1]):.0f}"

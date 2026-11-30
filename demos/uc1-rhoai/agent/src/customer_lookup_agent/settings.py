@@ -36,9 +36,9 @@ class Settings:
             "MLFLOW_TRACKING_URI", "https://mlflow.redhat-ods-applications.svc:8443/mlflow"
         )
     )
-    # OTLP trace endpoint. Empty = derived from the tracking URI's scheme and host plus
-    # /v1/traces. On OpenShift AI the REST API is served under the /mlflow static prefix
-    # but the OTLP route is not (https://<svc>:8443/v1/traces).
+    # OTLP trace endpoint. Empty = detected at startup: OpenShift AI 3.7 serves it under the
+    # /mlflow prefix (https://<svc>:8443/mlflow/v1/traces), 3.6 at the service root
+    # (https://<svc>:8443/v1/traces). See relay_runtime.otlp_traces_endpoint.
     mlflow_otlp_endpoint: str = field(default_factory=lambda: _env("MLFLOW_OTLP_ENDPOINT", ""))
     # Browser-facing MLflow URL used for links in the chat UI.
     mlflow_public_uri: str = field(default_factory=lambda: _env("MLFLOW_PUBLIC_URI", ""))

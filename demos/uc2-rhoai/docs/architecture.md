@@ -97,7 +97,7 @@ evaluation.
 ## Telemetry, identity and redaction on OpenShift AI
 
 This is the same wiring as [uc1-rhoai](../../uc1-rhoai/docs/architecture.md):
-- Relay exports OTLP over TLS to `https://mlflow.redhat-ods-applications.svc:8443/v1/traces`. The OTLP route is not under the `/mlflow` prefix.
+- Relay exports OTLP over TLS to MLflow's in-cluster service. The route depends on the OpenShift AI version (`…:8443/v1/traces` on 3.6, `…:8443/mlflow/v1/traces` on 3.7); the agent detects it at startup, as in [`uc1-rhoai`](../../uc1-rhoai/docs/architecture.md).
 - It trusts the injected OpenShift service CA.
 - It authenticates with the pod's **service account token**, sent as `Bearer`, from a refreshed header file.
 - It routes with `X-MLFLOW-WORKSPACE: uc2-rhoai` and `x-mlflow-experiment-id`.

@@ -83,9 +83,10 @@ objects:
                 - {name: MLFLOW_DISABLE_AGENT_HINT, value: "1"}
                 # OpenShift AI Observability, namespace-scoped with the same SA token.
                 - {name: PROMETHEUS_URL, value: "${PROMETHEUS_URL}"}
-                # RHOAI 3.6 relabels user series to the collector's namespace: query that
-                # namespace through the proxy, select this demo's pods by k8s_namespace_name.
-                - {name: PROMETHEUS_NAMESPACE, value: redhat-ods-monitoring}
+                # Tried in order: the project (OpenShift AI 3.7 keeps namespace=<project>), then
+                # the collector's namespace (3.6 relabels user series to it, OBS-2). This demo's
+                # pods are selected by k8s_namespace_name, which both versions set.
+                - {name: PROMETHEUS_NAMESPACE, value: "${NAMESPACE},redhat-ods-monitoring"}
                 - name: AGENT_METRICS_SELECTOR
                   value: 'policy="{policy}",k8s_namespace_name="${NAMESPACE}"'
                 - {name: PROMETHEUS_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
