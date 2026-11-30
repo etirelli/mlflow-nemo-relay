@@ -4,7 +4,7 @@ This report collects what the demos validated against the proposal's product
 gaps, and every product finding made while building and running them. The
 demos under [`demos/`](../demos) are illustrations. This page is the analysis.
 
-**Period:** November 2 to 24, 2026.
+**Period:** November 2 to 30, 2026.
 
 **Validated versions:**
 
@@ -15,8 +15,8 @@ demos under [`demos/`](../demos) are illustrations. This page is the analysis.
 | MLflow in OpenShift AI | 3.15.2 server (`mlflow-kubernetes-plugins`) |
 | Red Hat OpenShift AI | 3.6.0-ea.2, on OpenShift 4.22.22 (ROSA HCP, 2 × m5.2xlarge) |
 | OpenShift AI Observability | Technology Preview. Cluster Observability Operator 1.5.5, Red Hat build of OpenTelemetry 0.158.0, Tempo Operator 0.22.0 |
-| NVIDIA OpenShell | 0.1.9 (Homebrew gateway, rootless Podman 5, Apple M2) |
-| OpenTelemetry Collector (contrib) | 0.165.0, in the OpenShell demos: receives the OpenShell agent trace relay |
+| NVIDIA OpenShell | 0.1.9 (Homebrew gateway, rootless Podman 5, Apple M2; and the Helm chart with the Kubernetes driver on OpenShift 4.22.22, ROSA, with Agent Sandbox v1.0.3) |
+| OpenTelemetry Collector (contrib) | 0.165.0, in the OpenShell demos: receives the OpenShell agent trace relay (in compose, or in-cluster for uc1-rhoai-openshell) |
 | LangGraph / LangChain | 1.2 / 1.4 |
 | Prometheus | 3.5.0 |
 | LLM | GLM 5.3 (agents and judge). Early UC1 runs used local Ollama models. |
@@ -33,9 +33,9 @@ where a finding came up.
 
 | Gap | Status | Evidence | Seen in |
 |---|---|---|---|
-| **1. SSN field redaction**, including inputs echoed in results and error details | ✅ | See the surface table below. No SSN in any exported trace or ATOF file; a baseline control without redaction leaks it. | uc1-community, uc1-openshell, uc1-rhoai |
+| **1. SSN field redaction**, including inputs echoed in results and error details | ✅ | See the surface table below. No SSN in any exported trace or ATOF file; a baseline control without redaction leaks it. | uc1-community, uc1-openshell, uc1-rhoai, uc1-rhoai-openshell |
 | **2. Span parentage and status preserved through OTLP export** | ✅ (see REL-6) | The tree `request → agent → model/tools → LLM/TOOL` arrives intact. A timed-out tool arrives as `ERROR` with the right duration (about 2,000 ms vs about 200 ms). With the `openinference` projection, MLflow maps span kinds natively. | uc1-community, uc1-rhoai |
-| **3. Authenticated routing to the right project and experiment** | ✅ upstream and on OpenShift AI | Upstream: basic auth plus per-experiment permissions (401 / 403). OpenShift AI: service-account bearer token, `X-MLFLOW-WORKSPACE`, a `resourceNames`-scoped Role (403 on a non-granted experiment), TLS with the service CA, rotating tokens through `header_file`. OpenShell: a collector outside the sandbox authenticates for the agent, so the sandbox holds no MLflow credentials (OSH-5). | uc1-community, uc1-openshell, uc1-rhoai |
+| **3. Authenticated routing to the right project and experiment** | ✅ upstream and on OpenShift AI | Upstream: basic auth plus per-experiment permissions (401 / 403). OpenShift AI: service-account bearer token, `X-MLFLOW-WORKSPACE`, a `resourceNames`-scoped Role (403 on a non-granted experiment), TLS with the service CA, rotating tokens through `header_file`. OpenShell: a collector outside the sandbox authenticates for the agent, so the sandbox holds no MLflow credentials (OSH-5). OpenShell on OpenShift: the in-cluster collector writes with its own service-account token, scoped by a `resourceNames` Role (OSH-16). | uc1-community, uc1-openshell, uc1-rhoai, uc1-rhoai-openshell |
 
 Redaction coverage (gap 1):
 
@@ -147,20 +147,24 @@ These issues are known to the product team and are being worked on.
 | ID | Finding | Impact | Suggestion | Seen in |
 |---|---|---|---|---|
 | OSH-1 | **A second request on a kept-alive plain-HTTP connection is dropped.** The L7 engine logs it as `ALLOWED … request_sequence:1`, but it never reaches the upstream. | **Silent telemetry loss** that looks like a Relay or MLflow bug: 6 of 32 traces lost their root spans, and one trace disappeared. | Fix keep-alive handling in the L7 HTTP path. Workaround: Relay sends `Connection: close` through `header_env`; afterwards 34/34 traces arrived complete. The trace path no longer goes through the L7 proxy: the OpenShell demos export to the agent trace relay, without the workaround. | uc2-openshell |
-| OSH-2 | **Disallowed hosts are refused at TCP level, with no reason.** The client gets `ConnectError`/`EACCES`, not the documented `403 policy_denied` JSON, which appears only for L7 denials on allowed hosts. | Agents can't tell a policy denial from a network failure; only the sandbox log can. | A machine-readable denial for all refusals. Pattern that works today: put every backend under an L7 rule, even a one-path allow, to get a readable `403 {"error":"policy_denied","policy","rule",…}`. | uc1-openshell, uc2-openshell |
-| OSH-3 | **Denials reach MLflow only as a tool's error text.** The supervisor's decision (an OCSF event) isn't linked to the agent's span. | Fragile: a tool that swallows the body loses the reason. | Propagate `traceparent` through the proxy and stamp it on the OCSF decision, or export OCSF over OTLP with the agent's trace context. | uc1-openshell, uc2-openshell |
-| OSH-4 | **`openshell logs` keeps a short buffer** ("log buffer contains only the last N lines"). | Denial lines can scroll out before collection. | Export OCSF events over OTLP for durable evidence. | uc1-openshell, uc2-openshell |
+| OSH-2 | **Disallowed hosts are refused at TCP level, with no reason.** The client gets `ConnectError`/`EACCES`, not the documented `403 policy_denied` JSON, which appears only for L7 denials on allowed hosts. | Agents can't tell a policy denial from a network failure; only the sandbox log can. | A machine-readable denial for all refusals. Pattern that works today: put every backend under an L7 rule, even a one-path allow, to get a readable `403 {"error":"policy_denied","policy","rule",…}`. | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
+| OSH-3 | **Denials reach MLflow only as a tool's error text.** The supervisor's decision (an OCSF event) isn't linked to the agent's span. | Fragile: a tool that swallows the body loses the reason. | Propagate `traceparent` through the proxy and stamp it on the OCSF decision, or export OCSF over OTLP with the agent's trace context. | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
+| OSH-4 | **`openshell logs` keeps a short buffer** ("log buffer contains only the last N lines"). | Denial lines can scroll out before collection. | Export OCSF events over OTLP for durable evidence. | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
 | OSH-5 | **Direct export needs the MLflow password in the sandbox**, passed with `--env`, which OpenShell treats as non-secret (and warns about). | MLflow basic auth needs a Basic header built in-process, so a provider placeholder can't be substituted inside it. | **Resolved in both OpenShell demos** with the agent trace relay: a collector outside the sandbox adds the credentials, so the sandbox has none, and no route to MLflow. | uc1-openshell, uc2-openshell |
-| OSH-6 | **Positive: credential injection works with a Python OpenAI client over TLS.** `--credential LLM_API_KEY` stores the key; the sandbox sees a placeholder; the supervisor substitutes the real key. | The LLM key never enters the sandbox. | — | uc2-openshell |
+| OSH-6 | **Positive: credential injection works with a Python OpenAI client over TLS.** `--credential LLM_API_KEY` stores the key; the sandbox sees a placeholder; the supervisor substitutes the real key. | The LLM key never enters the sandbox. | — | uc2-openshell, uc1-rhoai-openshell |
 | OSH-7 | **Provider profiles: `rules` and `access` are mutually exclusive** on an endpoint. | Good least privilege, but undocumented. | Document it. | uc2-openshell |
 | OSH-8 | **Re-registering a provider profile isn't idempotent.** `profile lint` fails once the id exists; `profile update -f` needs the exported `resource_version`. | Scripts can't just "apply" a profile file. | An apply-style command, or a lint mode that ignores the gateway. | uc2-openshell |
 | OSH-9 | **CLI friction:** no `openshell policy lint` (use `openshell-prover check --boundary P P`); `sandbox delete` is asynchronous with no `--wait`; `forward start -d` keeps the caller's stdout open. | Scripts need workarounds (polling, redirects). | Add `policy lint`, `--wait`, and detach stdout. | uc1-openshell, uc2-openshell |
 | OSH-10 | **Older write-ups are out of date.** `inference.local` and managed inference routing are gone (use providers); `--from <Dockerfile>` no longer builds; the image `CMD` doesn't run (the command goes after `--`). | Following older guides fails. | Refresh docs and examples. | uc1-openshell |
 | OSH-11 | **The gateway logs a recurring warning on Podman** (`Compute driver watch stream failed to start … timeout after 60s`). | No visible effect. | — | uc1-openshell |
-| OSH-12 | **Positive: L7 least privilege on the trace store and payments API works well.** With the agent trace relay, the agents have no MLflow rule at all, and the UC2 agent can only `POST /v1/refunds`. | A compromised agent can't read other traces or call other APIs, even with valid credentials. | — | uc1-openshell, uc2-openshell |
-| OSH-13 | **OpenShell doesn't replace Relay redaction.** The agent trace relay forwards whatever the agent exports, so an unredacted agent still leaks the SSN into traces. | The layers complement each other: OpenShell controls where data goes, Relay controls what telemetry contains. | Use as a joint message. | uc1-openshell |
-| OSH-14 | **By design, the agent trace relay has one destination and one set of headers per gateway**, and makes one delivery attempt per batch; OpenShell documents both. | Per-sandbox or per-mode routing (UC1's redacted and baseline experiments) needs a collector between the relay and MLflow. A batch is lost if the collector is down. | Feature request: per-sandbox headers or destinations, and retries. The demos route on Relay's `demo.relay_mode` in the collector. | uc1-openshell, uc2-openshell |
-| OSH-15 | **Positive: trace attribution the agent can't forge.** The supervisor stamps `openshell.sandbox.id` and `openshell.telemetry.source=agent` on every relayed span. | MLflow can trust which sandbox a trace came from; `make verify` checks it on every trace. | — | uc1-openshell, uc2-openshell |
+| OSH-12 | **Positive: L7 least privilege on the trace store and payments API works well.** With the agent trace relay, the agents have no MLflow rule at all, and the UC2 agent can only `POST /v1/refunds`. | A compromised agent can't read other traces or call other APIs, even with valid credentials. | — | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
+| OSH-13 | **OpenShell doesn't replace Relay redaction.** The agent trace relay forwards whatever the agent exports, so an unredacted agent still leaks the SSN into traces. | The layers complement each other: OpenShell controls where data goes, Relay controls what telemetry contains. | Use as a joint message. | uc1-openshell, uc1-rhoai-openshell |
+| OSH-14 | **By design, the agent trace relay has one destination and one set of headers per gateway**, and makes one delivery attempt per batch; OpenShell documents both. | Per-sandbox or per-mode routing (UC1's redacted and baseline experiments) needs a collector between the relay and MLflow. A batch is lost if the collector is down. | Feature request: per-sandbox headers or destinations, and retries. The demos route on Relay's `demo.relay_mode` in the collector. | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
+| OSH-15 | **Positive: trace attribution the agent can't forge.** The supervisor stamps `openshell.sandbox.id` and `openshell.telemetry.source=agent` on every relayed span. | MLflow can trust which sandbox a trace came from; `make verify` checks it on every trace. | — | uc1-openshell, uc2-openshell, uc1-rhoai-openshell |
+| OSH-16 | **Positive: OpenShell runs on OpenShift without privileges.** The Helm chart's Kubernetes driver runs the gateway, supervisors and workloads under `restricted-v2` (namespace UID range, all capabilities dropped, `RuntimeDefault` seccomp); Landlock and the nested seccomp filter work on RHCOS 9.8 (OpenShift 4.22). The relay address (`192.0.0.8:4318`) and the denial behavior match Podman, so the Relay policy and the agent were reused unchanged. | uc1-openshell carried over to OpenShift with only deployment changes: 18/18 checks pass, with MLflow in OpenShift AI. | Use as a joint message (OpenShift 4.19+; OVN-Kubernetes enforces the sandbox NetworkPolicies). | uc1-rhoai-openshell |
+| OSH-17 | **`openshell gateway add --local` overwrites the gateway's mTLS directory** and selects the new gateway. The Kubernetes setup guide copies the chart's client bundle into that directory *before* `gateway add`, so the CLI ends up with another CA. | `invalid peer certificate: BadSignature` on the first `openshell status`. Scripts that rely on the active gateway switch silently. | Keep an existing bundle (or take `--tls-dir`), don't change the selection unless asked, and fix the doc order. The demo copies the bundle after `gateway add` and re-selects the previous gateway. | uc1-rhoai-openshell |
+| OSH-18 | **The Kubernetes driver has no mTLS user mapping.** With a port-forwarded gateway and no OIDC, CLI calls need `allow_unauthenticated_users = true`; mTLS at the handshake is then the only gate (as upstream's OpenShift e2e values). | Fine for a single-user demo; a shared gateway needs an OIDC provider. | Map the client certificate's subject to a principal, as the Podman/Docker gateway does. | uc1-rhoai-openshell |
+| OSH-19 | **Cluster-scoped prerequisite outside the chart.** The Agent Sandbox controller and its CRD (`sandboxes.agents.x-k8s.io`) must be installed by a cluster admin first; the chart only checks for them. | A project admin can't self-serve OpenShell on a shared cluster. | An OLM operator (or a platform add-on) that owns Agent Sandbox and the gateway would fit OpenShift. | uc1-rhoai-openshell |
 
 ### Policy design and measurement (product-independent)
 
@@ -180,14 +184,16 @@ These issues are known to the product team and are being worked on.
 | ENG-2 | **`oc process` drops `metadata.namespace`.** Objects meant for another namespace land in the current project. Use plain YAML for cross-namespace objects. | uc3-rhoai |
 | ENG-3 | **Podman compose splits exec-form healthchecks that contain spaces.** Use `CMD-SHELL`. Rootless Podman also can't resolve `host-gateway`. | community, openshell |
 | ENG-4 | **Small models skip a casually worded second tool call** (`qwen2.5:0.5b` in early UC1 runs). Naming the tool in the prompt fixed it. | uc1-openshell |
+| ENG-5 | **Docker Hub's anonymous pull limit breaks in-cluster builds** on clusters that share egress IPs (`toomanyrequests` pulling `python:3.12-slim`). The sandbox image moved to UBI 9 from `registry.access.redhat.com`, as the other OpenShift AI demos. | uc1-rhoai-openshell |
 
 ---
 
 ## Open items
 
 - [ ] Repeat the OpenShift AI demos on OpenShift AI 3.5 GA (`stable-3.x`) before customer-facing use. These were validated on the 3.6.0-ea.2 early-access build.
-- [ ] `uc2-rhoai-openshell`: OpenShell on OpenShift AI, via the `opendatahub-io/openshell` installer.
+- [x] `uc1-rhoai-openshell`: OpenShell on OpenShift with MLflow in OpenShift AI, from the upstream Helm chart (validated 2026-11-30, 18/18).
+- [ ] `uc2-rhoai-openshell`, on the same gateway setup. Try the `opendatahub-io/openshell` midstream builds instead of the upstream images.
 - [ ] Re-test OSH-1 on a newer OpenShell build and with Docker; validate Docker Desktop and colima as runtimes.
 - [ ] Try OCSF export over OTLP (OSH-3, OSH-4). The agent trace relay is in use in both OpenShell demos (OSH-5).
 - [ ] Re-run the OpenShift AI demos live on Relay 0.11.2, including uc1-rhoai's opt-in LLM protection.
-- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3, MLF-5 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9 (OpenShell). The OBS findings are known to the product team.
+- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3, MLF-5 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9, OSH-17, OSH-18 (OpenShell). The OBS findings are known to the product team.

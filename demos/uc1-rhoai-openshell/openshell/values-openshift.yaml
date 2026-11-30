@@ -1,0 +1,46 @@
+# OpenShell Helm chart values for the UC1 demo on OpenShift (chart 0.1.9).
+#
+#   helm upgrade --install openshell oci://ghcr.io/nvidia/openshell/helm-chart --version 0.1.9 \
+#     -n <namespace> -f openshell/values-openshift.yaml \
+#     --set-json 'gatewayConfig={...agent trace relay endpoint...}'   # `make openshell-install` does this
+#
+# One namespace holds the gateway, the sandboxes, the trace collector, and is the
+# MLflow workspace. A production install would run the gateway in its own namespace
+# and add the sandbox namespace with the openshell-workspace chart.
+
+# OpenShift's restricted-v2 SCC assigns the UID/GID range of the namespace: drop the
+# chart's fixed IDs (same as upstream ci/values-openshift-scc.yaml).
+podSecurityContext: null
+securityContext:
+  runAsNonRoot: true
+  runAsUser: null
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+  seccompProfile:
+    type: RuntimeDefault
+supervisor:
+  podSecurityContext:
+    runAsUser: null
+    runAsGroup: null
+    fsGroup: null
+
+server:
+  # TLS with mandatory client certificates (the chart's generated mTLS bundle). The
+  # gateway is a ClusterIP Service reached only through `oc port-forward`.
+  disableTls: false
+
+gatewayConfig:
+  openshell:
+    version: 2
+  # mTLS is enforced at the TLS handshake; this only promotes the certificate-verified
+  # caller to a developer principal (the Kubernetes driver has no mTLS user mapping),
+  # as in upstream ci/values-openshift-e2e.yaml.
+  openshell.gateway.auth:
+    allow_unauthenticated_users: true
+  # The agent trace relay: supervisors forward the sandboxes' OTLP traces to the demo's
+  # collector (openshift/template.yaml), which adds the MLflow identity and routes them.
+  openshell.gateway.otlp.agent:
+    enabled: true
+    endpoint: http://uc1-otel-collector:4318
+    protocol: http/protobuf

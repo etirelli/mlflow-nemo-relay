@@ -1,0 +1,50 @@
+# Customer lookup agent (LangGraph + NeMo Relay), packaged as an OpenShell sandbox image.
+# Build context: demos/uc1-rhoai-openshell (so the Relay policy files are included).
+# Built in-cluster by `make build` (OpenShift BuildConfig, openshift/template.yaml).
+#
+# OpenShell requirements for a bring-your-own-container image:
+#   * a standard Linux base image (no distroless / scratch),
+#   * a non-root USER,
+#   * /sandbox (or WORKDIR) as the writable workspace.
+# The image needs no OpenShell packages. OpenShell replaces CMD/ENTRYPOINT with
+# its sandbox supervisor, so the start command is passed to
+# `openshell sandbox create ... -- <command>` (see the Makefile).
+# UBI 9 (as in the other OpenShift AI demos): pulled from Red Hat's registry, no Docker Hub limits.
+# Its Python lives in a virtualenv at /opt/app-root, whose interpreter is /usr/bin/python3.12;
+# openshell/policy.yaml grants /opt/app-root read-only and names that interpreter.
+FROM registry.access.redhat.com/ubi9/python-312:latest
+
+# PYTHONDONTWRITEBYTECODE: site-packages is read-only inside the sandbox
+# (Landlock), so Python must not try to write .pyc files there.
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MLFLOW_DISABLE_AGENT_HINT=1 \
+    RELAY_TELEMETRY_DIR=/sandbox/telemetry
+
+USER 0
+WORKDIR /app
+COPY agent/pyproject.toml agent/pyproject.toml
+COPY agent/src agent/src
+RUN pip install ./agent && rm -rf /app/agent
+
+# Relay telemetry policies (read-only inside the sandbox).
+COPY relay /app/relay
+
+# The OpenShell sandbox policy is passed with `--policy` at creation time. A copy
+# also ships at the well-known path so the image is safe by default.
+COPY openshell/policy.yaml /etc/openshell/policy.yaml
+
+# On OpenShift the sandbox runs with a UID and GID from the namespace's range, and the
+# Kubernetes driver mounts a PVC at /sandbox owned by that fsGroup. The image's own
+# /sandbox (group 0, group-writable) is only the fallback when nothing is mounted.
+RUN install -d -o 1001 -g 0 -m 2775 /sandbox /sandbox/telemetry
+WORKDIR /sandbox
+USER 1001
+
+EXPOSE 8000
+# Informational only: OpenShell does not run CMD. The Makefile passes the
+# equivalent command, bound to loopback, which is where OpenShell port
+# forwarding connects.
+CMD ["uvicorn", "customer_lookup_agent.app:app", "--host", "127.0.0.1", "--port", "8000"]

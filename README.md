@@ -17,6 +17,7 @@ product stack. Each folder runs on its own and has its own documentation.
 | [`demos/uc1-community`](demos/uc1-community) | **UC1** Observe tool calls without exposing sensitive inputs | Upstream MLflow 3.17 + NeMo Relay 0.11 (OSS) + LangGraph, on Podman/Docker Compose | ✅ Ready |
 | [`demos/uc1-openshell`](demos/uc1-openshell) | **UC1**, with the agent running in an **NVIDIA OpenShell** sandbox (policy-enforced egress, blocked exfiltration shown in MLflow) | uc1-community + OpenShell 0.1.9 (Podman), traces via the OpenShell agent trace relay and an OpenTelemetry Collector | ✅ Ready (validated live 2026-11-23, 16/16) |
 | [`demos/uc1-rhoai`](demos/uc1-rhoai) | **UC1** on Red Hat OpenShift AI: per-project MLflow workspace, service-account auth with least-privilege RBAC, TLS | MLflow in OpenShift AI 3.6 + NeMo Relay 0.11 on OpenShift 4.22; any OpenAI-compatible LLM (configured locally) | ✅ Ready (validated live 2026-11-23, 12/12) |
+| [`demos/uc1-rhoai-openshell`](demos/uc1-rhoai-openshell) | **UC1** on Red Hat OpenShift AI with the agent in an **NVIDIA OpenShell** sandbox **inside OpenShift**: policy-enforced egress (blocked exfiltration shown in MLflow), LLM key held by an OpenShell provider, traces via the agent trace relay to an in-cluster collector with a least-privilege service account | MLflow in OpenShift AI + OpenShell 0.1.9 (Helm chart, Kubernetes driver, `restricted-v2` SCC) + NeMo Relay 0.11 on OpenShift 4.22; any OpenAI-compatible LLM (configured locally) | ✅ Ready (validated live 2026-11-30, 18/18) |
 | [`demos/uc2-community`](demos/uc2-community) | **UC2** Use guardrail decisions to improve agent behavior: Relay blocks refunds above a limit, MLflow evaluates agent v1 vs v2 (code scorers + LLM judge) | Upstream MLflow 3.17 + NeMo Relay 0.11 + LangGraph, on Podman/Docker; any OpenAI-compatible LLM | ✅ Ready (validated 2026-11-23, 16/16) |
 | [`demos/uc2-rhoai`](demos/uc2-rhoai) | **UC2** on Red Hat OpenShift AI: guardrail decisions in the project's MLflow workspace; v1 vs v2 evaluation (code scorers + LLM judge) as an in-cluster Job with its own service account | MLflow in OpenShift AI 3.6 + NeMo Relay 0.11 on OpenShift 4.22; any OpenAI-compatible LLM (configured locally) | ✅ Ready (validated live 2026-11-23, 16/16) |
 | [`demos/uc2-openshell`](demos/uc2-openshell) | **UC2** with two enforcement layers: Relay blocks refunds above the limit; the **OpenShell** sandbox lets the agent call only `POST /v1/refunds` on the payments service, so a "credit instead" workaround is denied. MLflow shows both kinds of block distinctly, in one trace. | uc2-community + OpenShell 0.1.9 (Podman), payments service over HTTP, LLM key held by an OpenShell provider, traces via the OpenShell agent trace relay and an OpenTelemetry Collector | ✅ Ready (validated live 2026-11-24, 26/26) |
@@ -29,7 +30,8 @@ OpenShell), are consolidated in [docs/product-gaps.md](docs/product-gaps.md).
 
 Naming convention: `uc<N>-<stack>`, where `<stack>` is `community` (upstream
 projects only, easiest to package), `openshell` (community stack with the agent
-in an OpenShell sandbox) or `rhoai` (productized Red Hat AI).
+in an OpenShell sandbox), `rhoai` (productized Red Hat AI) or `rhoai-openshell`
+(Red Hat AI with the agent in an OpenShell sandbox on OpenShift).
 
 ## Quick start (UC1)
 
@@ -55,6 +57,7 @@ Then follow the [UC1 README](demos/uc1-community/README.md) and the
     ├── uc1-community/        # UC1 on upstream MLflow + NeMo Relay (see its README)
     ├── uc1-openshell/        # UC1 with the agent in an NVIDIA OpenShell sandbox
     ├── uc1-rhoai/            # UC1 on Red Hat OpenShift AI (MLflow workspaces, Kubernetes auth)
+    ├── uc1-rhoai-openshell/  # UC1 on OpenShift AI with the agent in an OpenShell sandbox on the cluster
     ├── uc2-community/        # UC2: guardrail decisions -> evaluate and improve the agent
     ├── uc2-rhoai/            # UC2 on Red Hat OpenShift AI (evaluation as an in-cluster Job)
     ├── uc2-openshell/        # UC2 with a second layer: OpenShell egress policy on the payments service

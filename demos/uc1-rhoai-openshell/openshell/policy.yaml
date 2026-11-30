@@ -1,0 +1,48 @@
+# OpenShell sandbox policy for the UC1 customer lookup agent.
+#
+#   make lint     # openshell-prover check; OpenShell 0.1.9 has no `policy lint`
+#   openshell sandbox create --policy openshell/policy.yaml ...
+#   openshell policy set <sandbox> --policy openshell/policy.yaml --wait   # live update
+#
+# Layers of control in this demo:
+#   NeMo Relay  -> WHAT the agent's telemetry may contain (SSN redacted before export)
+#   OpenShell   -> WHERE the agent process may connect and WHAT it may touch on disk
+#   MLflow      -> the evidence: tool outcomes, timing, errors (including denials)
+#
+# Everything not listed below is denied. In particular the agent cannot reach
+# the "partner CRM" (partner-crm.example.com), PyPI, MLflow, or any other host,
+# so even a buggy or prompt-injected tool cannot ship customer records out.
+#
+# MLflow is NOT in this file. The agent's traces leave through the OpenShell
+# agent trace relay, a gateway setting (openshell/values-openshift.yaml), so
+# the agent process has no network route to MLflow and no MLflow credentials.
+#
+# filesystem_policy, landlock and process apply at sandbox start.
+# network_policies are live: `openshell policy set` / `policy update` hot-reloads them.
+
+version: 1
+
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /usr          # Python interpreter and system libraries
+    - /opt/app-root # UBI Python virtualenv: site-packages (agent code, Relay, LangGraph), uvicorn
+    - /lib
+    - /etc
+    - /app          # Relay telemetry policy files
+    - /proc
+    - /dev/urandom
+    - /var/log
+  read_write:
+    - /sandbox      # workspace; Relay's local ATOF event file lives in /sandbox/telemetry
+    - /tmp          # rendered Relay plugin config
+    - /dev/null
+
+landlock:
+  compatibility: best_effort
+
+network_policies: {}
+# The only allowed destination is the LLM, and it is not in this file either: the
+# OpenShell LLM provider (`make provider`, openshell/providers/llm.yaml.tmpl) adds its
+# own endpoint rule (POST <prefix>/chat/completions from the agent's interpreter) and
+# injects the API key. With the scripted model, the sandbox has no egress at all.

@@ -1,0 +1,241 @@
+# UC1 on OpenShift AI with the agents in OpenShell sandboxes: the demo's own objects.
+#
+# The agents are NOT here: they are OpenShell sandboxes, created through the OpenShell
+# gateway (`make sandboxes`). The gateway itself is the OpenShell Helm chart
+# (`make openshell-install`, openshell/values-openshift.yaml). This template holds what
+# sits around them:
+#
+#   * the in-cluster build of the agent sandbox image (no external registry);
+#   * the OpenTelemetry Collector that receives the sandboxes' traces from the OpenShell
+#     agent trace relay and writes them to MLflow in OpenShift AI;
+#   * the collector's least-privilege MLflow identity (a service account whose Role names
+#     the two demo experiments only).
+#
+# Every endpoint and id is a parameter (`make deploy` supplies them from config.env and MLflow):
+#
+#   oc process -f openshift/template.yaml --param-file=config.env ... | oc apply -n <namespace> -f -
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: uc1-rhoai-openshell
+  annotations:
+    description: >-
+      UC1 demo: observe sandboxed agent tool calls in MLflow (OpenShift AI) without exposing
+      sensitive inputs. NeMo Relay redacts, OpenShell confines, MLflow shows the evidence.
+    tags: mlflow,nemo-relay,openshell,langgraph,demo
+parameters:
+  - name: NAMESPACE
+    description: Namespace of the demo; also the MLflow workspace and the OpenShell sandbox namespace.
+    required: true
+  - name: MLFLOW_TRACKING_URI
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
+  - name: REDACTED_EXPERIMENT
+    value: uc1-rhoai-openshell-redacted
+  - name: BASELINE_EXPERIMENT
+    value: uc1-rhoai-openshell-baseline
+  - name: REDACTED_EXPERIMENT_ID
+    description: MLflow id of REDACTED_EXPERIMENT (looked up by `make deploy`)
+    required: true
+  - name: BASELINE_EXPERIMENT_ID
+    description: MLflow id of BASELINE_EXPERIMENT (looked up by `make deploy`)
+    required: true
+  - name: COLLECTOR_IMAGE
+    value: docker.io/otel/opentelemetry-collector-contrib:0.165.0
+
+objects:
+  # --- The collector's identity and least-privilege access to MLflow ------------------------
+  # The sandboxes hold no MLflow credential. The collector writes their traces with this
+  # service account's token; MLflow in OpenShift AI authorizes each request with a
+  # SelfSubjectAccessReview on experiments.mlflow.kubeflow.org in the workspace.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: uc1-trace-collector
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc1-trace-writer
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    rules:
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["experiments"]
+        verbs: ["get", "update"]
+        resourceNames: ["${REDACTED_EXPERIMENT}", "${BASELINE_EXPERIMENT}"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc1-trace-writer
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc1-trace-writer}
+    subjects:
+      - {kind: ServiceAccount, name: uc1-trace-collector, namespace: "${NAMESPACE}"}
+
+  # OpenShift injects the cluster's trusted CA bundle, which signs the OpenShift AI gateway.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc1-trusted-ca
+      labels:
+        app.kubernetes.io/part-of: uc1-rhoai-openshell
+        config.openshift.io/inject-trusted-cabundle: "true"
+
+  # --- Collector: OpenShell agent trace relay -> MLflow in OpenShift AI ---------------------
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc1-otel-collector
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    data:
+      collector.yaml: |
+        # The OpenShell agent trace relay (gateway setting [openshell.gateway.otlp.agent],
+        # openshell/values-openshift.yaml) forwards every sandbox's OTLP traces here, with
+        # openshell.sandbox.id stamped on each resource. The relay has one destination and
+        # one set of headers per gateway, and one delivery attempt per batch, so this
+        # collector adds the MLflow identity, routes each Relay mode to its experiment,
+        # and retries failed exports.
+        receivers:
+          otlp:
+            protocols:
+              http:
+                endpoint: 0.0.0.0:4318
+
+        processors:
+          # MLflow keeps span attributes; copy the relay's attribution onto every span.
+          transform/relay-attribution:
+            error_mode: ignore
+            trace_statements:
+              - context: span
+                statements:
+                  - set(attributes["openshell.sandbox.id"], resource.attributes["openshell.sandbox.id"]) where resource.attributes["openshell.sandbox.id"] != nil
+                  - set(attributes["openshell.telemetry.source"], resource.attributes["openshell.telemetry.source"]) where resource.attributes["openshell.telemetry.source"] != nil
+          batch: {}
+
+        connectors:
+          routing/relay-mode:
+            default_pipelines: [traces/redacted]
+            table:
+              - context: resource
+                condition: attributes["demo.relay_mode"] == "baseline"
+                pipelines: [traces/baseline]
+
+        extensions:
+          health_check:
+            endpoint: 0.0.0.0:13133
+          # The projected service account token, re-read when the kubelet rotates it.
+          bearertokenauth/mlflow:
+            filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+        exporters:
+          otlp_http/redacted:
+            endpoint: ${env:MLFLOW_TRACKING_URI}
+            compression: none
+            tls: {ca_file: /etc/uc1/trusted-ca/ca-bundle.crt}
+            auth: {authenticator: bearertokenauth/mlflow}
+            headers:
+              x-mlflow-workspace: ${env:MLFLOW_WORKSPACE}
+              x-mlflow-experiment-id: ${env:REDACTED_EXPERIMENT_ID}
+          otlp_http/baseline:
+            endpoint: ${env:MLFLOW_TRACKING_URI}
+            compression: none
+            tls: {ca_file: /etc/uc1/trusted-ca/ca-bundle.crt}
+            auth: {authenticator: bearertokenauth/mlflow}
+            headers:
+              x-mlflow-workspace: ${env:MLFLOW_WORKSPACE}
+              x-mlflow-experiment-id: ${env:BASELINE_EXPERIMENT_ID}
+
+        service:
+          extensions: [health_check, bearertokenauth/mlflow]
+          pipelines:
+            traces/in:
+              receivers: [otlp]
+              processors: [transform/relay-attribution]
+              exporters: [routing/relay-mode]
+            traces/redacted:
+              receivers: [routing/relay-mode]
+              processors: [batch]
+              exporters: [otlp_http/redacted]
+            traces/baseline:
+              receivers: [routing/relay-mode]
+              processors: [batch]
+              exporters: [otlp_http/baseline]
+
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: uc1-otel-collector
+      labels: {app: uc1-otel-collector, app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    spec:
+      replicas: 1
+      selector: {matchLabels: {app: uc1-otel-collector}}
+      template:
+        metadata:
+          labels: {app: uc1-otel-collector, app.kubernetes.io/part-of: uc1-rhoai-openshell}
+        spec:
+          serviceAccountName: uc1-trace-collector
+          containers:
+            - name: collector
+              image: "${COLLECTOR_IMAGE}"
+              args: ["--config=/etc/otelcol/collector.yaml"]
+              ports:
+                - {containerPort: 4318, name: otlp-http}
+              env:
+                - {name: MLFLOW_TRACKING_URI, value: "${MLFLOW_TRACKING_URI}"}
+                - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
+                - {name: REDACTED_EXPERIMENT_ID, value: "${REDACTED_EXPERIMENT_ID}"}
+                - {name: BASELINE_EXPERIMENT_ID, value: "${BASELINE_EXPERIMENT_ID}"}
+              volumeMounts:
+                - {name: config, mountPath: /etc/otelcol, readOnly: true}
+                - {name: trusted-ca, mountPath: /etc/uc1/trusted-ca, readOnly: true}
+              readinessProbe:
+                httpGet: {path: /, port: 13133}
+                periodSeconds: 5
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: config
+              configMap: {name: uc1-otel-collector}
+            - name: trusted-ca
+              configMap: {name: uc1-trusted-ca}
+
+  # The gateway config points the agent trace relay at http://uc1-otel-collector:4318.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: uc1-otel-collector
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    spec:
+      selector: {app: uc1-otel-collector}
+      ports: [{name: otlp-http, port: 4318, targetPort: otlp-http}]
+
+  # --- In-cluster image build of the agent sandbox image ------------------------------------
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: uc1-agent
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: uc1-agent
+      labels: {app.kubernetes.io/part-of: uc1-rhoai-openshell}
+    spec:
+      source: {type: Binary}
+      strategy:
+        type: Docker
+        dockerStrategy: {dockerfilePath: agent/Containerfile}
+      output:
+        to: {kind: ImageStreamTag, name: "uc1-agent:latest"}
+      resources:
+        requests: {cpu: 500m, memory: 1Gi}
+        limits: {memory: 2Gi}
