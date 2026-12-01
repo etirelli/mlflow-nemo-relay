@@ -141,6 +141,7 @@ These issues are known to the product team and are being worked on.
 | OBS-7 | Info | **Two 30-second scrape hops** (target → collector → Prometheus). | Queries need to wait about 70 s, with windows of 2 minutes or more. | — | uc3-rhoai |
 | OBS-8 | Info | **Resource limits can't be configured in 3.6** (Prometheus 512Mi, collector 256Mi). The 3.4 docs show `metrics.resources`, which the 3.6 CRD lacks. | CRD and chart defaults. | Expose resources again before GA. | uc3-rhoai |
 | OBS-9 | Info | **cert-manager is required** before the RHOAI operator. Otherwise `odh-observability` sticks in `ContainerCreating`. | Provisioning. | Document it as a prerequisite. | uc1-rhoai |
+| OBS-10 | Medium | **A label that collides with a resource attribute silently drops the whole metric family.** The stack's collector re-exports scraped metrics with `resource_to_telemetry_conversion`, so the target's identity (`service.name`, …) becomes labels. Series that already carry such a label (here `service_name`, which the OpenTelemetry `span_metrics` connector always adds) fail with `duplicate label names in constant and variable labels` and never reach Prometheus. The target shows `up=1` and `scrape_samples_*` look normal. | RHOAI collector logs (`prometheusexporter … failed to convert metric uc3_spans_duration_seconds`); only `target_info` and scrape series in the stack. | Rename or prefix colliding labels (or drop the resource conversion for scraped targets), and surface conversion failures as a metric. The demo strips `service.name` from its span metrics. | uc3-rhoai-openshell |
 
 ### NVIDIA OpenShell
 
@@ -165,6 +166,8 @@ These issues are known to the product team and are being worked on.
 | OSH-17 | **`openshell gateway add --local` overwrites the gateway's mTLS directory** and selects the new gateway. The Kubernetes setup guide copies the chart's client bundle into that directory *before* `gateway add`, so the CLI ends up with another CA. | `invalid peer certificate: BadSignature` on the first `openshell status`. Scripts that rely on the active gateway switch silently. | Keep an existing bundle (or take `--tls-dir`), don't change the selection unless asked, and fix the doc order. The demo copies the bundle after `gateway add` and re-selects the previous gateway. | uc1-rhoai-openshell |
 | OSH-18 | **The Kubernetes driver has no mTLS user mapping.** With a port-forwarded gateway and no OIDC, CLI calls need `allow_unauthenticated_users = true`; mTLS at the handshake is then the only gate (as upstream's OpenShift e2e values). | Fine for a single-user demo; a shared gateway needs an OIDC provider. | Map the client certificate's subject to a principal, as the Podman/Docker gateway does. | uc1-rhoai-openshell |
 | OSH-19 | **Cluster-scoped prerequisite outside the chart.** The Agent Sandbox controller and its CRD (`sandboxes.agents.x-k8s.io`) must be installed by a cluster admin first; the chart only checks for them. | A project admin can't self-serve OpenShell on a shared cluster. | An OLM operator (or a platform add-on) that owns Agent Sandbox and the gateway would fit OpenShift. | uc1-rhoai-openshell |
+| OSH-20 | **Sandboxes can't expose metrics.** The workload pod accepts only its supervisor (NetworkPolicy), so Prometheus can't scrape an agent's `/metrics`, and the agent trace relay forwards only `POST /v1/traces` (no OTLP metrics or logs). | Platform monitoring (here OpenShift AI Observability) can't see sandboxed workloads directly. The demo derives latency and decision series from the relayed traces with the collector's `span_metrics` connector; that works, but metrics then depend on trace delivery (OSH-14) and can only describe spans. | Relay OTLP metrics (and logs) like traces, or offer a supervised metrics endpoint the platform can scrape. | uc3-rhoai-openshell |
+| OSH-21 | **Positive, with friction: in-cluster clients can use the gateway's port forwarding.** The evaluation Job reaches the three sandboxes with `openshell forward` to `https://openshell:8080` (the chart's server certificate names the Service) and the chart's client certificate from a mounted Secret. There's no non-interactive way to register a gateway, so the Job writes the CLI's `metadata.json` and mTLS bundle itself (`gateway add` would overwrite the bundle, OSH-17). | Evaluation and test Jobs can drive sandboxed agents without exposing them. The client certificate Secret is the access boundary (OSH-18). | Accept an endpoint and TLS directory from flags or environment (for example `OPENSHELL_GATEWAY_ENDPOINT`, `--tls-dir`), and document in-cluster access. | uc3-rhoai-openshell |
 
 ### Policy design and measurement (product-independent)
 
@@ -185,6 +188,7 @@ These issues are known to the product team and are being worked on.
 | ENG-3 | **Podman compose splits exec-form healthchecks that contain spaces.** Use `CMD-SHELL`. Rootless Podman also can't resolve `host-gateway`. | community, openshell |
 | ENG-4 | **Small models skip a casually worded second tool call** (`qwen2.5:0.5b` in early UC1 runs). Naming the tool in the prompt fixed it. | uc1-openshell |
 | ENG-5 | **Docker Hub's anonymous pull limit breaks in-cluster builds** on clusters that share egress IPs (`toomanyrequests` pulling `python:3.12-slim`). The sandbox image moved to UBI 9 from `registry.access.redhat.com`, as the other OpenShift AI demos. | uc1-rhoai-openshell |
+| ENG-6 | **The collector's `spanmetrics` connector was renamed `span_metrics`** in the 0.158 Red Hat build; the old name still works and logs a deprecation warning. | uc3-rhoai-openshell |
 
 ---
 
@@ -192,8 +196,9 @@ These issues are known to the product team and are being worked on.
 
 - [ ] Repeat the OpenShift AI demos on OpenShift AI 3.5 GA (`stable-3.x`) before customer-facing use. These were validated on the 3.6.0-ea.2 early-access build.
 - [x] `uc1-rhoai-openshell`: OpenShell on OpenShift with MLflow in OpenShift AI, from the upstream Helm chart (validated 2026-11-30, 18/18).
+- [x] `uc3-rhoai-openshell`: the UC3 policy comparison with each policy in an OpenShell sandbox on OpenShift; in-cluster evaluation through the gateway; latency from span metrics (validated 2026-12-01).
 - [ ] `uc2-rhoai-openshell`, on the same gateway setup. Try the `opendatahub-io/openshell` midstream builds instead of the upstream images.
 - [ ] Re-test OSH-1 on a newer OpenShell build and with Docker; validate Docker Desktop and colima as runtimes.
 - [ ] Try OCSF export over OTLP (OSH-3, OSH-4). The agent trace relay is in use in both OpenShell demos (OSH-5).
 - [ ] Re-run the OpenShift AI demos live on Relay 0.11.2, including uc1-rhoai's opt-in LLM protection.
-- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3, MLF-5 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9, OSH-17, OSH-18 (OpenShell). The OBS findings are known to the product team.
+- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3, MLF-5 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9, OSH-17, OSH-18, OSH-20, OSH-21 (OpenShell). The OBS findings are known to the product team.

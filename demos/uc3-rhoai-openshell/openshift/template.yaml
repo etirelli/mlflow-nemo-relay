@@ -1,0 +1,366 @@
+# UC3 on OpenShift AI with the agents in OpenShell sandboxes: the demo's own objects.
+#
+# The agents are NOT here: they are three OpenShell sandboxes (one per refund policy
+# version), created through the OpenShell gateway (`make sandboxes`). The gateway is the
+# OpenShell Helm chart (`make openshell-install`, openshell/values-openshift.yaml). This
+# template holds what sits around them:
+#
+#   * the in-cluster builds of the sandbox image and of the evaluation image;
+#   * the OpenTelemetry Collector (an OpenTelemetryCollector run by the Red Hat build of
+#     OpenTelemetry operator). It receives the sandboxes' traces from the OpenShell agent
+#     trace relay, writes them to MLflow in OpenShift AI, and derives span metrics from
+#     them, which OpenShift AI Observability scrapes (a sandbox can't be scraped);
+#   * the identities: the collector's MLflow writer (trace experiment only) and the
+#     evaluation Job's service account (evaluation experiment, namespace metrics).
+#
+# Every endpoint and id is a parameter (`make deploy` supplies them from config.env and MLflow):
+#
+#   oc process -f openshift/template.yaml --param-file=config.env ... | oc apply -n <namespace> -f -
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: uc3-rhoai-openshell
+  annotations:
+    description: >-
+      UC3 demo: validate NeMo Relay policy changes before rollout, with the agents in OpenShell
+      sandboxes on OpenShift. MLflow in OpenShift AI compares the policies; OpenShift AI
+      Observability adds latency (from the relayed traces) and resource context.
+    tags: mlflow,nemo-relay,openshell,langgraph,demo
+parameters:
+  - name: NAMESPACE
+    description: Namespace of the demo; also the MLflow workspace and the OpenShell sandbox namespace.
+    required: true
+  - name: LLM_BASE_URL
+    description: OpenAI-compatible base URL of the LLM (the evaluation's judge; the sandboxes get it from `make sandboxes`)
+    required: true
+  - name: LLM_MODEL
+    required: true
+  - name: LLM_PROVIDER
+    description: "'openai' (any OpenAI-compatible endpoint) or 'scripted' (no LLM)"
+    value: openai
+  - name: REFUND_LIMIT
+    description: The business rule the evaluation labels follow (USD per customer request)
+    value: "500"
+  - name: MLFLOW_TRACKING_URI
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
+  - name: TRACE_EXPERIMENT
+    description: Experiment for the agents' traces (all policy versions)
+    value: uc3-rhoai-openshell-policy-validation
+  - name: TRACE_EXPERIMENT_ID
+    description: MLflow id of TRACE_EXPERIMENT (looked up by `make deploy`)
+    required: true
+
+objects:
+  # --- The collector's identity and least-privilege access to MLflow ------------------------
+  # The sandboxes hold no MLflow credential. The collector writes their traces with this
+  # service account's token; MLflow in OpenShift AI authorizes each request with a
+  # SelfSubjectAccessReview on experiments.mlflow.kubeflow.org in the workspace.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: uc3-trace-collector
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc3-trace-writer
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    rules:
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["experiments"]
+        verbs: ["get", "update"]
+        resourceNames: ["${TRACE_EXPERIMENT}"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc3-trace-writer
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc3-trace-writer}
+    subjects:
+      - {kind: ServiceAccount, name: uc3-trace-collector, namespace: "${NAMESPACE}"}
+
+  # --- The evaluation Job's identity (as in uc3-rhoai) ---------------------------------------
+  # Writes evaluation runs, traces, assessments and the labeled dataset to the evaluation
+  # experiment, and reads this namespace's metrics. It has no access to the agents' traces.
+  # It reaches the sandboxes through the OpenShell gateway with the chart's client
+  # certificate (a mounted Secret), not with this service account.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: uc3-evaluator
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc3-evaluator
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    rules:
+      # Not restricted with resourceNames: evaluation uploads trace artifacts through
+      # /mlflow-artifacts/artifacts/workspaces/<ns>/<experiment_id>/..., which the OpenShift AI
+      # MLflow auth plugin can't resolve to an experiment name (RMF-1 in docs/product-gaps.md).
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["experiments"]
+        verbs: ["get", "update"]
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["datasets"]
+        verbs: ["get", "list", "create", "update"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc3-evaluator
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc3-evaluator}
+    subjects:
+      - {kind: ServiceAccount, name: uc3-evaluator, namespace: "${NAMESPACE}"}
+
+  # Namespace-scoped metrics: the RHOAI monitoring stack's namespace proxy authorizes
+  # `get pods.metrics.k8s.io` in the namespace; the cluster thanos-querier tenancy port
+  # authorizes `get pods`. Both only return series of this namespace.
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc3-metrics-reader
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    rules:
+      - apiGroups: ["metrics.k8s.io"]
+        resources: ["pods"]
+        verbs: ["get", "list"]
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc3-metrics-reader
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc3-metrics-reader}
+    subjects:
+      - {kind: ServiceAccount, name: uc3-evaluator, namespace: "${NAMESPACE}"}
+
+  # OpenShift injects the cluster's trusted CA bundle, which signs the OpenShift AI gateway.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc3-trusted-ca
+      labels:
+        app.kubernetes.io/part-of: uc3-rhoai-openshell
+        config.openshift.io/inject-trusted-cabundle: "true"
+
+  # OpenShift injects the service CA bundle (signs the cluster Prometheus thanos-querier service).
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc3-service-ca
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+      annotations:
+        service.beta.openshift.io/inject-cabundle: "true"
+
+  # LLM configuration (non-secret) for the evaluation's judge. The sandboxes get the endpoint
+  # from `make sandboxes` and the key only as an OpenShell provider placeholder.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc3-llm
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    data:
+      LLM_PROVIDER: "${LLM_PROVIDER}"
+      LLM_BASE_URL: "${LLM_BASE_URL}"
+      LLM_MODEL: "${LLM_MODEL}"
+      REFUND_LIMIT: "${REFUND_LIMIT}"
+
+  # --- Collector: OpenShell agent trace relay -> MLflow + span metrics ----------------------
+  # Red Hat build of OpenTelemetry: the operator runs this collector with its supported image.
+  # It creates deployment/uc3-otel-collector and service/uc3-otel-collector (otlp-http 4318,
+  # and the prometheus exporter's port 8889).
+  - apiVersion: opentelemetry.io/v1beta1
+    kind: OpenTelemetryCollector
+    metadata:
+      name: uc3-otel
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    spec:
+      mode: deployment
+      replicas: 1
+      serviceAccount: uc3-trace-collector
+      env:
+        - {name: MLFLOW_TRACKING_URI, value: "${MLFLOW_TRACKING_URI}"}
+        - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
+        - {name: TRACE_EXPERIMENT_ID, value: "${TRACE_EXPERIMENT_ID}"}
+      volumeMounts:
+        - {name: trusted-ca, mountPath: /etc/uc3/trusted-ca, readOnly: true}
+      volumes:
+        - name: trusted-ca
+          configMap: {name: uc3-trusted-ca}
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {memory: 512Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      config:
+        # The OpenShell agent trace relay (gateway setting [openshell.gateway.otlp.agent],
+        # openshell/values-openshift.yaml) forwards every sandbox's OTLP traces here, with
+        # openshell.sandbox.id stamped on each resource. The relay has one destination and
+        # one set of headers per gateway, and one delivery attempt per batch (OSH-14), so
+        # this collector adds the MLflow identity and retries failed exports.
+        receivers:
+          otlp:
+            protocols:
+              http:
+                endpoint: 0.0.0.0:4318
+
+        processors:
+          transform/relay-attribution:
+            error_mode: ignore
+            trace_statements:
+              - context: span
+                statements:
+                  # MLflow keeps span attributes; copy the relay's attribution onto every span.
+                  - set(attributes["openshell.sandbox.id"], resource.attributes["openshell.sandbox.id"]) where resource.attributes["openshell.sandbox.id"] != nil
+                  - set(attributes["openshell.telemetry.source"], resource.attributes["openshell.telemetry.source"]) where resource.attributes["openshell.telemetry.source"] != nil
+                  # One label for the Relay guardrail outcome, for the decision counters.
+                  - set(attributes["guardrail.decision"], "rejected") where attributes["nemo_relay.end.data.rejected"] == true or attributes["nemo_relay.end.data.rejected"] == "true"
+                  - set(attributes["guardrail.decision"], "allowed") where attributes["nemo_relay.end.data.allowed"] == true or attributes["nemo_relay.end.data.allowed"] == "true"
+          # The RHOAI collector re-exports what it scrapes with resource_to_telemetry_conversion,
+          # so its scrape target's identity (service.name etc.) becomes labels. The span metrics
+          # always carry a service_name label of their own, and the duplicate label makes the RHOAI
+          # exporter drop the whole metric family ("duplicate label names in constant and variable
+          # labels", OBS-10). There is one service here, so drop it, and the resource identity
+          # that would otherwise appear as job/instance labels.
+          transform/span-metrics-labels:
+            error_mode: ignore
+            metric_statements:
+              - context: datapoint
+                statements:
+                  - delete_key(attributes, "service.name")
+              - context: resource
+                statements:
+                  - delete_key(attributes, "service.name")
+                  - delete_key(attributes, "service.instance.id")
+                  - delete_key(attributes, "collector.instance.id")
+          batch: {}
+
+        connectors:
+          # Latency and decisions for OpenShift AI Observability, derived from the traces.
+          # One histogram (uc3_spans_duration_seconds) and one counter (uc3_spans_calls_total)
+          # per span name, status, policy version (Relay resource attribute demo.policy) and
+          # guardrail decision. The root span support-request is the end-to-end request; the
+          # refund-policy-vN spans are the Relay guardrail evaluations.
+          span_metrics:
+            namespace: uc3.spans
+            histogram:
+              unit: s
+              explicit:
+                buckets: [100us, 250us, 500us, 1ms, 2ms, 5ms, 10ms, 50ms, 250ms, 500ms, 1s, 2s, 4s, 8s, 15s, 30s, 60s, 120s]
+            dimensions:
+              - name: demo.policy
+              - name: guardrail.decision
+            metrics_flush_interval: 15s
+
+        extensions:
+          health_check:
+            endpoint: 0.0.0.0:13133
+          # The projected service account token, re-read when the kubelet rotates it.
+          bearertokenauth/mlflow:
+            filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+        exporters:
+          otlp_http/mlflow:
+            endpoint: ${env:MLFLOW_TRACKING_URI}
+            compression: none
+            tls: {ca_file: /etc/uc3/trusted-ca/ca-bundle.crt}
+            auth: {authenticator: bearertokenauth/mlflow}
+            headers:
+              x-mlflow-workspace: ${env:MLFLOW_WORKSPACE}
+              x-mlflow-experiment-id: ${env:TRACE_EXPERIMENT_ID}
+          # Scraped by the RHOAI monitoring stack (ServiceMonitor uc3-span-metrics below).
+          prometheus:
+            endpoint: 0.0.0.0:8889
+
+        service:
+          extensions: [health_check, bearertokenauth/mlflow]
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [transform/relay-attribution, batch]
+              exporters: [otlp_http/mlflow, span_metrics]
+            metrics/spans:
+              receivers: [span_metrics]
+              processors: [transform/span-metrics-labels]
+              exporters: [prometheus]
+
+  # --- OpenShift AI Observability: scrape the collector's span metrics ----------------------
+  # The RHOAI monitoring stack's OpenTelemetry target allocator picks up ServiceMonitors
+  # labelled monitoring.opendatahub.io/scrape=true in any namespace (OBS-6). The sandboxes
+  # themselves can't be scraped: their workload pods accept only their supervisor.
+  - apiVersion: monitoring.coreos.com/v1
+    kind: ServiceMonitor
+    metadata:
+      name: uc3-span-metrics
+      labels:
+        app.kubernetes.io/part-of: uc3-rhoai-openshell
+        monitoring.opendatahub.io/scrape: "true"
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/instance: "${NAMESPACE}.uc3-otel"
+          operator.opentelemetry.io/collector-service-type: base
+      endpoints:
+        - port: prometheus
+          path: /metrics
+          interval: 15s
+
+  # --- In-cluster image builds --------------------------------------------------------------
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: uc3-agent
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: uc3-agent
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    spec:
+      source: {type: Binary}
+      strategy:
+        type: Docker
+        dockerStrategy: {dockerfilePath: agent/Containerfile}
+      output:
+        to: {kind: ImageStreamTag, name: "uc3-agent:latest"}
+      resources:
+        requests: {cpu: 500m, memory: 1Gi}
+        limits: {memory: 2Gi}
+
+  # The evaluation image: uc3-agent plus the OpenShell CLI (agent/Containerfile.eval).
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: uc3-eval
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: uc3-eval
+      labels: {app.kubernetes.io/part-of: uc3-rhoai-openshell}
+    spec:
+      source: {type: Binary}
+      strategy:
+        type: Docker
+        dockerStrategy:
+          dockerfilePath: agent/Containerfile.eval
+          from: {kind: ImageStreamTag, name: "uc3-agent:latest"}
+      output:
+        to: {kind: ImageStreamTag, name: "uc3-eval:latest"}
+      resources:
+        requests: {cpu: 200m, memory: 512Mi}
+        limits: {memory: 1Gi}

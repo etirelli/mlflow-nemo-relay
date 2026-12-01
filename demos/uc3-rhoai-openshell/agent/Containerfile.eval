@@ -1,0 +1,27 @@
+# Evaluation image: the agent image plus the OpenShell CLI.
+#
+# The evaluation Job reaches the policy sandboxes the only way they accept inbound
+# traffic: `openshell forward`, through the in-cluster gateway (support_agent/openshell_forward.py).
+# Built in-cluster by `make build` (BuildConfig uc3-eval). The BuildConfig replaces the
+# FROM image with the ImageStreamTag uc3-agent:latest, so both images share the same code.
+FROM uc3-agent:latest
+
+ARG OPENSHELL_VERSION=0.1.9
+# sha256 of openshell-x86_64-unknown-linux-musl.tar.gz from the v0.1.9 release
+# (openshell-checksums-sha256.txt). The OpenShell sandboxes need amd64 nodes anyway.
+ARG OPENSHELL_SHA256=3856ac7b6b2e33d6c8ab72a1036444156516e7303da85a9b13f661a2aa63bd2d
+
+USER 0
+RUN curl -fsSL -o /tmp/openshell.tar.gz \
+      "https://github.com/NVIDIA/OpenShell/releases/download/v${OPENSHELL_VERSION}/openshell-x86_64-unknown-linux-musl.tar.gz" \
+ && echo "${OPENSHELL_SHA256}  /tmp/openshell.tar.gz" | sha256sum -c - \
+ && mkdir -p /tmp/openshell && tar -xzf /tmp/openshell.tar.gz -C /tmp/openshell \
+ && install -m 0755 "$(find /tmp/openshell -type f -name openshell | head -1)" /usr/local/bin/openshell \
+ && rm -rf /tmp/openshell /tmp/openshell.tar.gz \
+ && openshell --version
+USER 1001
+
+# HOME=/tmp: the CLI keeps its gateway entry and forwards under $HOME/.config/openshell.
+ENV HOME=/tmp
+WORKDIR /tmp
+CMD ["python", "-m", "support_agent.evaluation", "--help"]
