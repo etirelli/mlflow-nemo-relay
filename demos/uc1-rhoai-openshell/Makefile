@@ -299,7 +299,8 @@ term: gateway ## OpenShell TUI: live sandbox activity, including action=deny eve
 status: gateway ## Show sandboxes, forwards and the demo's pods
 	$(OPENSHELL) sandbox list
 	$(OPENSHELL) forward list
-	$(OC) get pods,sandboxes.agents.x-k8s.io -n $(NAMESPACE)
+	$(OC) get pods -n $(NAMESPACE) --field-selector=status.phase!=Succeeded
+	$(OC) get sandboxes.agents.x-k8s.io -n $(NAMESPACE)
 
 down: ## Delete the sandboxes and the demo objects (keeps the gateway, provider, experiments)
 	-$(OPENSHELL) forward stop $(REDACTED_AGENT_PORT) $(REDACTED_SANDBOX)
