@@ -21,6 +21,8 @@ Open:
 3. The OpenShift console → Projects → `uc3-rhoai-openshell` → Pods: the gateway,
    three `os-supervisor-…` pods and three `default--uc3-agent-policy-v…` pods.
 4. A terminal for `make policy-show`, `make probe` and `make span-metrics`.
+5. Optional, to open with the architecture: [architecture-slide.html](architecture-slide.html) in
+   fullscreen (`F`). Step through it with `→`; `1`–`5` jump to the numbered flows.
 
 ## 1. Same agent, same sandbox, three policies (60 s)
 

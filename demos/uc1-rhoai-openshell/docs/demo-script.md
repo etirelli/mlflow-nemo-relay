@@ -14,12 +14,14 @@ make up                           # or: make up-scripted (no LLM, fully determin
 make demo                         # warms everything up; expect "18/18 checks passed"
 ```
 
-Open four tabs or windows:
+Open five tabs or windows:
 1. http://localhost:8000: the chat UI. The header shows `sandbox: uc1-agent-redacted`.
 2. MLflow in OpenShift AI (`make up` prints the URL), experiment
    **uc1-rhoai-openshell-redacted** → *Traces*.
 3. MLflow, experiment **uc1-rhoai-openshell-baseline** → *Traces*.
 4. A terminal in `demos/uc1-rhoai-openshell`, with `openshell/policy.yaml` open next to it.
+5. Optional, to open with the architecture: [architecture-slide.html](architecture-slide.html) in
+   fullscreen (`F`). Step through it with `→`; `1`–`5` jump to the numbered flows.
 
 Tip: `make term` (the OpenShell TUI) in a second terminal shows denials live.
 

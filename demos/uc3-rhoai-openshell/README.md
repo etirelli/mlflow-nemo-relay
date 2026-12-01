@@ -107,6 +107,7 @@ make demo                # scenarios, in-cluster policy comparison (Job via the 
 | Doc | For |
 |---|---|
 | [docs/demo-script.md](docs/demo-script.md) | Presenters: an 8-minute talk track |
+| [docs/architecture-slide.html](docs/architecture-slide.html) | Presenters: a keyboard-stepped architecture slide (open it in a browser; `→`/`←` step, `1`–`5` jump to a flow, `F` fullscreen) |
 | [docs/architecture.md](docs/architecture.md) | Sandboxes, the eval Job's path through the gateway, span metrics, identities |
 | [docs/configuration.md](docs/configuration.md) | `config.env`, the OpenShell files, templates and grants |
 | [docs/evaluation.md](docs/evaluation.md) | Queries, timing and the live run |

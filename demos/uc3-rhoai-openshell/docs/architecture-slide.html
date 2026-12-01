@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UC3 OpenShell on OpenShift</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+  /* Layout: one 16:9 slide for screen recording, stepped by keyboard to follow the Part 1 narration
+     of the UC3 video script. Same visual system as the UC1 slide: title band, a request-path diagram,
+     a step caption, and a layer key. Each step lights a set of diagram parts and dims the rest.
+     Single dark look by design (it is filmed). */
+  :root {
+    color-scheme: dark;
+    --bg: #0d1520;
+    --panel: #142030;
+    --panel-2: #1a2a3d;
+    --fg: #e7eef6;
+    --muted: #93a4b8;
+    --line: #3b4d62;
+    --relay: #5fc9b5;       /* NeMo Relay: which refunds execute, what telemetry contains */
+    --shell: #f2b544;       /* OpenShell: the same confinement for every candidate */
+    --mlflow: #73a9ff;      /* MLflow: evaluation and the rollout decision */
+    --obs: #c39bff;         /* OpenShift AI Observability: what it costs to run */
+    --ocp: #d4dce6;         /* OpenShift: the platform under all of it */
+    --ok: #6fd08c;
+    --deny: #ff6f6f;
+    --dim: 0.13;
+    --font-display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
+    --font-text: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  html, body { background: var(--bg); color: var(--fg); }
+  body {
+    margin: 0;
+    font-family: var(--font-text);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 16px;
+  }
+  .slide {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: grid;
+    gap: 12px;
+    align-content: center;
+  }
+  @media (min-width: 900px) {
+    .slide { min-height: calc(100vh - 32px); padding-inline: 2%; box-sizing: border-box; }
+    .diagram svg { max-height: calc(100vh - 330px); }
+  }
+  .eyebrow {
+    font: 500 0.78rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0;
+  }
+  h1 {
+    font: 700 clamp(1.4rem, 2.6vw, 2.2rem)/1.1 var(--font-display);
+    margin: 6px 0 4px;
+    text-wrap: balance;
+  }
+  .sub { margin: 0; color: var(--muted); font-size: clamp(0.85rem, 1.2vw, 1rem); }
+  .sub b { color: var(--fg); font-weight: 500; }
+  .diagram { overflow-x: auto; margin: 0; }
+  .diagram svg { width: 100%; height: auto; min-width: 760px; display: block; }
+  .diagram figcaption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* SVG text roles */
+  .t-name { font: 700 13px var(--font-text); fill: var(--fg); }
+  .t-body { font: 400 12px var(--font-text); fill: var(--fg); }
+  .t-note { font: 400 11px var(--font-text); fill: var(--muted); }
+  .t-mono { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+  .t-cap { font: 500 10.5px var(--font-mono); letter-spacing: 0.1em; fill: var(--muted); }
+  .t-flow { font: 500 11px var(--font-text); }
+  .t-badge { font: 700 10px var(--font-text); fill: var(--bg); }
+  .t-gate { font: 700 12px var(--font-mono); }
+  .c-relay { fill: var(--relay); }
+  .c-shell { fill: var(--shell); }
+  .c-mlflow { fill: var(--mlflow); }
+  .c-obs { fill: var(--obs); }
+  .c-ok { fill: var(--ok); }
+  .c-deny { fill: var(--deny); }
+
+  /* Stepping */
+  [data-part], .key > div { transition: opacity 450ms ease, filter 450ms ease; }
+  .stepping [data-part] { opacity: var(--dim); }
+  .stepping [data-part].on { opacity: 1; }
+  .stepping [data-part].on .flow { stroke-dasharray: 7 5; animation: march 0.8s linear infinite; }
+  .stepping [data-part].on .badge { transform-box: fill-box; transform-origin: center; animation: pulse 1.6s ease-in-out infinite; }
+  #cluster-box { transition: stroke 450ms ease, stroke-width 450ms ease; }
+  .focus-ocp #cluster-box { stroke: var(--ocp); stroke-width: 2.5; }
+  @keyframes march { to { stroke-dashoffset: -12; } }
+  @keyframes pulse { 50% { transform: scale(1.35); } }
+
+  /* Step caption */
+  .stage {
+    display: flex; align-items: center; gap: 14px; min-height: 30px;
+    border-top: 1px solid var(--line); padding-top: 8px;
+    transition: opacity 300ms ease;
+  }
+  .stage .num {
+    flex: none; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center;
+    font: 700 12px var(--font-text); color: var(--bg); background: var(--accent, var(--muted));
+    transition: background 300ms ease;
+  }
+  .stage .num:empty { display: none; }
+  .stage .label { min-width: 0; flex: 1; font: 500 clamp(0.9rem, 1.3vw, 1.05rem)/1.3 var(--font-text); }
+  .stage .label b { font-family: var(--font-display); color: var(--accent, var(--fg)); font-weight: 700; margin-right: 8px; }
+  .dots { display: flex; gap: 6px; flex: none; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); transition: background 300ms ease; }
+  .dots i.done { background: var(--muted); }
+  .dots i.now { background: var(--fg); }
+  .no-caption .stage { opacity: 0; }
+
+  .key { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .key div { min-width: 0; border-top: 3px solid var(--k); padding-top: 8px; }
+  .key h2 { font: 700 0.95rem/1.2 var(--font-display); margin: 0 0 2px; color: var(--k); }
+  .key p { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.35; }
+  .key .relay { --k: var(--relay); }
+  .key .shell { --k: var(--shell); }
+  .key .mlflow { --k: var(--mlflow); }
+  .key .obs { --k: var(--obs); }
+  .key .ocp { --k: var(--ocp); }
+  .stepping .key > div { opacity: 0.22; }
+  .stepping .key > div.on { opacity: 1; }
+  @media (max-width: 1000px) { .key { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 620px) { .key { grid-template-columns: 1fr; } }
+
+  .chrome {
+    position: fixed;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex; align-items: center; gap: 10px;
+    font: 500 0.75rem var(--font-text); color: var(--muted);
+    transition: opacity 600ms ease;
+  }
+  .chrome kbd {
+    font: 500 0.7rem var(--font-mono); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; background: var(--panel);
+  }
+  .fs {
+    font: inherit; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  .fs:hover, .fs:focus-visible { color: var(--fg); outline: 2px solid var(--shell); outline-offset: 2px; }
+  .idle .chrome { opacity: 0; }
+  .idle { cursor: none; }
+  :fullscreen .fs, .is-fs .fs { display: none; }
+  :fullscreen body, body.is-fs { display: grid; place-items: center; min-height: 100vh; }
+  body.is-fs .slide { max-width: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-part], .key > div, .stage, #cluster-box { transition: none; }
+    .stepping [data-part].on .flow, .stepping [data-part].on .badge { animation: none; }
+  }
+</style>
+
+<main class="slide">
+  <header>
+    <p class="eyebrow">Use case 3 · Red Hat AI × NVIDIA</p>
+    <h1>Validate a guardrail change before rollout, with every candidate sandboxed on OpenShift</h1>
+    <p class="sub"><b>NeMo Relay</b> policies &nbsp;·&nbsp; <b>NVIDIA OpenShell</b> on OpenShift &nbsp;·&nbsp; <b>MLflow</b> and <b>Observability</b> in Red Hat OpenShift AI</p>
+  </header>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 1280 680" role="img" aria-label="The same support agent runs under three NeMo Relay refund policies, each in its own OpenShell sandbox with the same sandbox policy. The chat UI and an in-cluster evaluation Job reach the sandboxes through the OpenShell gateway. Each supervisor allows only the LLM call and relays redacted decision spans to a collector, which writes traces to MLflow and derives latency metrics for OpenShift AI Observability. The Job compares the policies and tags v2 PROMOTE and v3 REJECT.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
+        <marker id="ah-shell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b544"/></marker>
+        <marker id="ah-relay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5fc9b5"/></marker>
+        <marker id="ah-mlflow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#73a9ff"/></marker>
+        <marker id="ah-obs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c39bff"/></marker>
+        <marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6fd08c"/></marker>
+      </defs>
+
+      <!-- Laptop side -->
+      <g data-part="engineer">
+        <rect x="16" y="88" width="170" height="72" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="101" y="117" text-anchor="middle" class="t-name">Support engineer</text>
+        <text x="101" y="138" text-anchor="middle" class="t-mono">chat UI · :8000–8002</text>
+      </g>
+
+      <g data-part="ui">
+        <rect x="16" y="470" width="170" height="84" rx="8" fill="#142030" stroke="#73a9ff"/>
+        <text x="101" y="499" text-anchor="middle" class="t-name">MLflow UI</text>
+        <text x="101" y="518" text-anchor="middle" class="t-note">evaluation runs, tags</text>
+        <text x="101" y="536" text-anchor="middle" class="t-note">+ Observe &amp; monitor</text>
+      </g>
+
+      <!-- Cluster -->
+      <g data-part="cluster">
+        <rect id="cluster-box" x="226" y="16" width="800" height="630" rx="14" fill="none" stroke="#3b4d62" stroke-width="1.5"/>
+        <text x="246" y="42" class="t-cap">OPENSHIFT CLUSTER · OPENSHIFT AI</text>
+      </g>
+
+      <g data-part="ns">
+        <rect x="246" y="58" width="560" height="568" rx="10" fill="#101b28" stroke="#3b4d62" stroke-dasharray="5 5"/>
+        <text x="262" y="82" class="t-cap">NAMESPACE uc3-rhoai-openshell = MLFLOW WORKSPACE</text>
+      </g>
+
+      <!-- Gateway and evaluation Job -->
+      <g data-part="gateway">
+        <rect x="266" y="96" width="200" height="56" rx="8" fill="#142030" stroke="#f2b544"/>
+        <text x="366" y="119" text-anchor="middle" class="t-name">OpenShell gateway</text>
+        <text x="366" y="138" text-anchor="middle" class="t-note">Helm chart · mTLS</text>
+      </g>
+      <g data-part="job">
+        <rect x="490" y="96" width="296" height="56" rx="8" fill="#142030" stroke="#73a9ff"/>
+        <text x="504" y="119" class="t-name">Evaluation Job</text>
+        <text x="504" y="138" class="t-note">14 labeled cases + load, one policy at a time</text>
+      </g>
+
+      <g data-part="sbx-cap">
+        <text x="420" y="169" class="t-cap c-shell">3 SANDBOXES · SAME IMAGE · SAME SANDBOX POLICY</text>
+      </g>
+
+      <!-- Sandbox rows: v1, v2, v3 -->
+      <g data-part="sandbox">
+        <rect x="266" y="176" width="520" height="72" rx="10" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <rect x="266" y="258" width="520" height="72" rx="10" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <rect x="266" y="340" width="520" height="72" rx="10" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+      </g>
+
+      <g data-part="agent">
+        <rect x="278" y="184" width="320" height="56" rx="7" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="292" y="206" class="t-name">Support agent</text>
+        <text x="292" y="226" class="t-note">sandbox uc3-agent-policy-v1</text>
+        <rect x="278" y="266" width="320" height="56" rx="7" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="292" y="288" class="t-name">Support agent</text>
+        <text x="292" y="308" class="t-note">sandbox uc3-agent-policy-v2</text>
+        <rect x="278" y="348" width="320" height="56" rx="7" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="292" y="370" class="t-name">Support agent</text>
+        <text x="292" y="390" class="t-note">sandbox uc3-agent-policy-v3</text>
+      </g>
+      <g data-part="relay">
+        <text x="470" y="206" class="t-body c-relay">refund-policy-v1</text>
+        <text x="470" y="226" class="t-mono c-relay">$500 / call · prod</text>
+        <text x="470" y="288" class="t-body c-relay">refund-policy-v2</text>
+        <text x="470" y="308" class="t-mono c-relay">$500 / request</text>
+        <text x="470" y="370" class="t-body c-relay">refund-policy-v3</text>
+        <text x="470" y="390" class="t-mono c-relay">$300 / call</text>
+      </g>
+
+      <g data-part="supervisor">
+        <rect x="620" y="184" width="152" height="56" rx="7" fill="#1a2a3d" stroke="#f2b544"/>
+        <text x="634" y="206" class="t-name">Supervisor</text>
+        <text x="634" y="226" class="t-note">egress · trace relay</text>
+        <rect x="620" y="266" width="152" height="56" rx="7" fill="#1a2a3d" stroke="#f2b544"/>
+        <text x="634" y="288" class="t-name">Supervisor</text>
+        <text x="634" y="308" class="t-note">egress · trace relay</text>
+        <rect x="620" y="348" width="152" height="56" rx="7" fill="#1a2a3d" stroke="#f2b544"/>
+        <text x="634" y="370" class="t-name">Supervisor</text>
+        <text x="634" y="390" class="t-note">egress · trace relay</text>
+      </g>
+
+      <g data-part="a-spans">
+        <line class="flow" x1="598" y1="212" x2="616" y2="212" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-relay)"/>
+        <line class="flow" x1="598" y1="294" x2="616" y2="294" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-relay)"/>
+        <line class="flow" x1="598" y1="376" x2="616" y2="376" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-relay)"/>
+      </g>
+
+      <!-- Flow 1: engineer and the Job reach the sandboxes through the gateway -->
+      <g data-part="f1">
+        <line class="flow" x1="186" y1="124" x2="262" y2="124" stroke="#f2b544" stroke-width="1.5" marker-end="url(#ah-shell)"/>
+        <circle class="badge" cx="32" cy="186" r="8" fill="#f2b544"/><text x="32" y="189.5" text-anchor="middle" class="t-badge">1</text>
+        <text x="46" y="190" class="t-flow c-shell">openshell forward</text>
+        <text x="46" y="205" class="t-note">through the gateway</text>
+      </g>
+      <g data-part="fjob">
+        <line class="flow" x1="490" y1="124" x2="470" y2="124" stroke="#f2b544" stroke-width="1.5" marker-end="url(#ah-shell)"/>
+      </g>
+      <g data-part="gdown">
+        <line class="flow" x1="300" y1="152" x2="300" y2="180" stroke="#f2b544" stroke-width="1.5" marker-end="url(#ah-shell)"/>
+      </g>
+
+      <!-- LLM: the only allowed destination -->
+      <g data-part="llm">
+        <rect x="1062" y="176" width="200" height="66" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="1162" y="203" text-anchor="middle" class="t-name">LLM endpoint</text>
+        <text x="1162" y="223" text-anchor="middle" class="t-note">OpenAI-compatible</text>
+      </g>
+      <g data-part="f-llm">
+        <line class="flow" x1="772" y1="212" x2="1058" y2="209" stroke="#f2b544" stroke-width="1.3" marker-end="url(#ah-shell)"/>
+        <line class="flow" x1="772" y1="294" x2="1058" y2="214" stroke="#f2b544" stroke-width="1.3" marker-end="url(#ah-shell)"/>
+        <line class="flow" x1="772" y1="376" x2="1058" y2="219" stroke="#f2b544" stroke-width="1.3" marker-end="url(#ah-shell)"/>
+        <text x="1062" y="262" class="t-flow c-shell">only allow: POST /chat/completions</text>
+        <text x="1062" y="278" class="t-note">real key added on the wire</text>
+      </g>
+
+      <!-- Flow 3: decision spans to the collector -->
+      <g data-part="f3">
+        <line class="flow" x1="696" y1="404" x2="696" y2="448" stroke="#5fc9b5" stroke-width="1.6" marker-end="url(#ah-relay)"/>
+        <circle class="badge" cx="712" cy="428" r="8" fill="#5fc9b5"/><text x="712" y="431.5" text-anchor="middle" class="t-badge">3</text>
+        <text x="726" y="432" class="t-flow c-relay">spans</text>
+      </g>
+
+      <!-- Collector -->
+      <g data-part="collector">
+        <rect x="592" y="452" width="194" height="112" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="606" y="476" class="t-name">OTel Collector</text>
+        <text x="606" y="493" class="t-note">Red Hat build</text>
+        <text x="606" y="514" class="t-body">traces, own SA token</text>
+        <text x="606" y="532" class="t-body">span_metrics: latency,</text>
+        <text x="606" y="549" class="t-body">decisions per policy</text>
+      </g>
+
+      <g data-part="nocred">
+        <text x="282" y="462" class="t-note">Sandboxes can't be scraped, and</text>
+        <text x="282" y="478" class="t-note">OpenShell relays only traces:</text>
+        <text x="282" y="494" class="t-note">the collector derives the metrics</text>
+        <text x="282" y="510" class="t-note">from the traces.</text>
+        <text x="282" y="540" class="t-note">The agents hold no MLflow</text>
+        <text x="282" y="556" class="t-note">credential and no route to it.</text>
+      </g>
+
+      <!-- Flow 2 badge: decisions inside each sandbox -->
+      <g data-part="f2">
+        <circle class="badge" cx="452" cy="202" r="8" fill="#5fc9b5"/><text x="452" y="205.5" text-anchor="middle" class="t-badge">2</text>
+        <circle class="badge" cx="452" cy="284" r="8" fill="#5fc9b5"/><text x="452" y="287.5" text-anchor="middle" class="t-badge">2</text>
+        <circle class="badge" cx="452" cy="366" r="8" fill="#5fc9b5"/><text x="452" y="369.5" text-anchor="middle" class="t-badge">2</text>
+      </g>
+
+      <!-- MLflow and Observability (OpenShift AI) -->
+      <g data-part="f4a">
+        <line class="flow" x1="786" y1="478" x2="822" y2="474" stroke="#73a9ff" stroke-width="1.6" marker-end="url(#ah-mlflow)"/>
+        <text x="804" y="494" text-anchor="middle" class="t-mono c-mlflow">traces</text>
+      </g>
+      <g data-part="mlflow">
+        <rect x="826" y="430" width="180" height="90" rx="8" fill="#142030" stroke="#73a9ff" stroke-width="1.5"/>
+        <text x="840" y="455" class="t-name">MLflow in</text>
+        <text x="840" y="473" class="t-name">OpenShift AI</text>
+        <text x="840" y="494" class="t-note">traces · evaluation runs</text>
+        <text x="840" y="510" class="t-note">labeled dataset</text>
+      </g>
+      <g data-part="f4b">
+        <line class="flow" x1="822" y1="578" x2="786" y2="544" stroke="#c39bff" stroke-width="1.6" marker-end="url(#ah-obs)"/>
+        <text x="804" y="604" text-anchor="middle" class="t-mono c-obs">scrape</text>
+      </g>
+      <g data-part="obs">
+        <rect x="826" y="536" width="180" height="90" rx="8" fill="#142030" stroke="#c39bff" stroke-width="1.5"/>
+        <text x="840" y="560" class="t-name">OpenShift AI</text>
+        <text x="840" y="578" class="t-name">Observability</text>
+        <text x="840" y="598" class="t-note">latency · decisions</text>
+        <text x="840" y="614" class="t-note">+ cluster CPU / memory</text>
+      </g>
+      <g data-part="f4badge">
+        <circle class="badge" cx="804" cy="452" r="8" fill="#73a9ff"/><text x="804" y="455.5" text-anchor="middle" class="t-badge">4</text>
+      </g>
+
+      <!-- Flow 5: the Job compares the policies and tags the candidates -->
+      <g data-part="f5">
+        <path class="flow" d="M786,124 L990,124 L990,426" fill="none" stroke="#6fd08c" stroke-width="1.5" marker-end="url(#ah-ok)"/>
+        <circle class="badge" cx="974" cy="140" r="8" fill="#6fd08c"/><text x="974" y="143.5" text-anchor="middle" class="t-badge">5</text>
+        <text x="980" y="392" text-anchor="end" class="t-flow c-ok">rates, latency,</text>
+        <text x="980" y="408" text-anchor="end" class="t-flow c-ok">rollout tags</text>
+      </g>
+
+      <g data-part="gate">
+        <line class="flow" x1="1006" y1="475" x2="1058" y2="475" stroke="#6fd08c" stroke-width="1.5" marker-end="url(#ah-ok)"/>
+        <rect x="1062" y="410" width="200" height="132" rx="8" fill="#142030" stroke="#6fd08c" stroke-width="1.5"/>
+        <text x="1076" y="436" class="t-name">Rollout gate</text>
+        <text x="1076" y="462" class="t-gate" fill="#93a4b8">v1  baseline</text>
+        <text x="1076" y="486" class="t-gate c-ok">v2  PROMOTE</text>
+        <text x="1076" y="510" class="t-gate c-deny">v3  REJECT</text>
+        <text x="1076" y="530" class="t-note">false blocks, fewer tasks</text>
+      </g>
+
+      <!-- MLflow and the dashboard back to the engineer -->
+      <g data-part="f6">
+        <path class="flow" d="M916,626 L916,664 L101,664 L101,558" fill="none" stroke="#73a9ff" stroke-width="1.5" marker-end="url(#ah-mlflow)"/>
+        <text x="332" y="656" class="t-flow c-mlflow">per-policy rates, latency and the rollout decision, with every decision traced</text>
+      </g>
+    </svg>
+    <figcaption>Policy validation path: three policy sandboxes reached through the OpenShell gateway, decision spans relayed to a collector, traces in MLflow, span metrics in OpenShift AI Observability, and a rollout gate per candidate.</figcaption>
+  </figure>
+
+  <div class="stage" aria-live="polite">
+    <span class="num" id="stage-num"></span>
+    <span class="label" id="stage-label"></span>
+    <span class="dots" id="stage-dots" aria-hidden="true"></span>
+  </div>
+
+  <section class="key" aria-label="Five layers">
+    <div class="relay" data-layer="relay">
+      <h2>NeMo Relay</h2>
+      <p>The policy under test decides which refunds execute, and records why. SSNs are redacted before export.</p>
+    </div>
+    <div class="shell" data-layer="shell">
+      <h2>NVIDIA OpenShell</h2>
+      <p>The same confinement for every candidate: one allowed call, the key outside, traces only through the relay.</p>
+    </div>
+    <div class="mlflow" data-layer="mlflow">
+      <h2>MLflow in OpenShift AI</h2>
+      <p>Evaluates each policy on the same labeled cases and records the rollout decision.</p>
+    </div>
+    <div class="obs" data-layer="obs">
+      <h2>OpenShift AI Observability</h2>
+      <p>Latency and decisions under equal load, plus CPU and memory per sandbox.</p>
+    </div>
+    <div class="ocp" data-layer="ocp">
+      <h2>Red Hat OpenShift</h2>
+      <p>Runs it all in one project, under the default restricted security profile.</p>
+    </div>
+  </section>
+</main>
+
+<div class="chrome">
+  <span><kbd>←</kbd> <kbd>→</kbd> step · <kbd>F</kbd> fullscreen · <kbd>C</kbd> caption</span>
+  <button class="fs" id="fs-btn" type="button">Fullscreen</button>
+</div>
+
+<script>
+  (function () {
+    // One step per narration beat in Part 1 of the UC3 video script.
+    var INSIDE = ["cluster", "ns", "gateway", "job", "sbx-cap", "sandbox", "agent", "relay", "supervisor",
+                  "a-spans", "fjob", "gdown", "f3", "collector", "nocred", "f4a", "mlflow", "f4b", "obs"];
+    var STEPS = [
+      { title: "The architecture", text: "Validate a guardrail change before rollout, with every candidate sandboxed on OpenShift", all: true },
+      { title: "The setup", text: "The same support agent under three NeMo Relay refund policies: production, a per-request budget, a stricter limit",
+        parts: ["engineer", "agent", "relay"], layers: [] },
+      { title: "The sandboxes", text: "Each candidate runs in its own OpenShell sandbox: same image, same sandbox policy, only the LLM call allowed",
+        parts: ["cluster", "ns", "sbx-cap", "sandbox", "agent", "relay", "supervisor", "f-llm", "llm"], layers: [] },
+      { num: 1, color: "var(--shell)", title: "Reach the candidates", text: "The chat UI and the evaluation Job both connect through the OpenShell gateway; the sandboxes accept nothing else",
+        parts: ["engineer", "f1", "gateway", "gdown", "job", "fjob", "sbx-cap", "sandbox", "agent"], layers: [] },
+      { num: 2, color: "var(--relay)", title: "Decide each refund", text: "The Relay policy runs before the refund tool: a blocked refund never executes, and the decision is recorded",
+        parts: ["sandbox", "agent", "relay", "f2"], layers: [] },
+      { num: 3, color: "var(--relay)", title: "Relay the evidence", text: "Decision spans leave SSN-free through OpenShell's trace relay, stamped with the sandbox id",
+        parts: ["relay", "a-spans", "supervisor", "f3", "collector"], layers: [] },
+      { num: 4, color: "var(--mlflow)", title: "Traces and metrics", text: "The collector writes traces to MLflow with its own scoped account, and derives latency and decision metrics for Observability",
+        parts: ["collector", "nocred", "f4a", "mlflow", "f4b", "obs", "f4badge"], layers: [] },
+      { num: 5, color: "var(--ok)", title: "Compare and gate", text: "The Job logs the four rates and latency per policy: v2 is promoted, v3 is rejected for false blocks",
+        parts: ["job", "f5", "mlflow", "obs", "gate", "f6", "ui"], layers: [] },
+      { color: "var(--relay)", title: "NeMo Relay", text: "The policy under test: which refunds execute, and what the telemetry contains",
+        parts: ["relay", "f2", "a-spans", "f3"], layers: ["relay"] },
+      { color: "var(--shell)", title: "NVIDIA OpenShell", text: "The same confinement for every candidate, so the comparison isolates the policy change",
+        parts: ["gateway", "gdown", "fjob", "f1", "sbx-cap", "sandbox", "supervisor", "f-llm", "llm"], layers: ["shell"] },
+      { color: "var(--mlflow)", title: "MLflow in OpenShift AI", text: "Correctness on the same labeled cases, and the rollout decision as evidence",
+        parts: ["f4a", "mlflow", "f5", "gate", "f6", "ui"], layers: ["mlflow"] },
+      { color: "var(--obs)", title: "OpenShift AI Observability", text: "What each candidate costs to run: latency, decisions, CPU and memory",
+        parts: ["collector", "f4b", "obs"], layers: ["obs"] },
+      { color: "var(--ocp)", title: "Red Hat OpenShift", text: "The infrastructure where all of these components run and integrate",
+        parts: INSIDE, layers: ["ocp"], focus: "ocp" },
+      { title: "Let's see it run", text: "Relay · OpenShell · MLflow · Observability · OpenShift", all: true }
+    ];
+
+    var body = document.body;
+    var parts = Array.prototype.slice.call(document.querySelectorAll("[data-part]"));
+    var layers = Array.prototype.slice.call(document.querySelectorAll("[data-layer]"));
+    var numEl = document.getElementById("stage-num");
+    var labelEl = document.getElementById("stage-label");
+    var dotsEl = document.getElementById("stage-dots");
+    var stage = document.querySelector(".stage");
+    STEPS.forEach(function () { dotsEl.appendChild(document.createElement("i")); });
+    var dots = dotsEl.children;
+    var current = 0;
+
+    function show(i) {
+      current = Math.max(0, Math.min(STEPS.length - 1, i));
+      var s = STEPS[current];
+      body.classList.toggle("stepping", !s.all);
+      body.classList.toggle("focus-ocp", s.focus === "ocp");
+      parts.forEach(function (el) {
+        el.classList.toggle("on", !!s.all || s.parts.indexOf(el.getAttribute("data-part")) >= 0);
+      });
+      layers.forEach(function (el) {
+        el.classList.toggle("on", !!s.all || s.layers.indexOf(el.getAttribute("data-layer")) >= 0);
+      });
+      stage.style.setProperty("--accent", s.color || "var(--fg)");
+      numEl.textContent = s.num ? String(s.num) : "";
+      labelEl.innerHTML = "";
+      var b = document.createElement("b"); b.textContent = s.title;
+      labelEl.appendChild(b);
+      labelEl.appendChild(document.createTextNode(s.text));
+      for (var d = 0; d < dots.length; d++) {
+        dots[d].className = d === current ? "now" : d < current ? "done" : "";
+      }
+      try { history.replaceState(null, "", "#step-" + current); } catch (e) {}
+    }
+
+    function toggleFullscreen() {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        return;
+      }
+      var el = document.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!req) { body.classList.toggle("is-fs"); return; }
+      try {
+        var p = req.call(el);
+        if (p && p.catch) p.catch(function () { body.classList.toggle("is-fs"); });
+      } catch (e) { body.classList.toggle("is-fs"); }
+    }
+    document.getElementById("fs-btn").addEventListener("click", toggleFullscreen);
+
+    document.addEventListener("keydown", function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var k = e.key;
+      if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === "Enter" || (k === " " && !e.shiftKey)) {
+        show(current + 1);
+      } else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace" || (k === " " && e.shiftKey)) {
+        show(current - 1);
+      } else if (k === "Home" || k === "0") {
+        show(0);
+      } else if (k === "End") {
+        show(STEPS.length - 1);
+      } else if (k >= "1" && k <= "5") {
+        show(Number(k) + 2);            // jump to numbered flow step 1-5
+      } else if (k === "f" || k === "F") {
+        toggleFullscreen();
+      } else if (k === "c" || k === "C") {
+        body.classList.toggle("no-caption");
+      } else if (k === "Escape") {
+        body.classList.remove("is-fs");
+        return;
+      } else {
+        return;
+      }
+      e.preventDefault();
+    });
+
+    // Hide the cursor and the key hint while recording; any mouse move brings them back.
+    var idleTimer;
+    function wake() {
+      body.classList.remove("idle");
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () { body.classList.add("idle"); }, 2500);
+    }
+    document.addEventListener("mousemove", wake);
+    wake();
+
+    var m = /^#step-(\d+)$/.exec(location.hash);
+    show(m ? Number(m[1]) : 0);
+  })();
+</script>

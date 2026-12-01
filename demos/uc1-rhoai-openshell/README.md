@@ -114,6 +114,7 @@ the collected evidence. `make openshell-uninstall` removes the gateway.
 | Doc | For |
 |---|---|
 | [docs/demo-script.md](docs/demo-script.md) | Presenters: a 6-minute talk track with click-by-click steps |
+| [docs/architecture-slide.html](docs/architecture-slide.html) | Presenters: a keyboard-stepped architecture slide (open it in a browser; `→`/`←` step, `1`–`5` jump to a flow, `F` fullscreen) |
 | [docs/architecture.md](docs/architecture.md) | OpenShell on OpenShift: the pods, the trace path, identity and RBAC |
 | [docs/configuration.md](docs/configuration.md) | `config.env`, the Helm values, the sandbox policy and provider, the Relay policy |
 | [docs/verification.md](docs/verification.md) | The 18 automated checks and the offline test suite |
