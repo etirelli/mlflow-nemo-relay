@@ -22,8 +22,20 @@ def _object(kind: str, name: str) -> dict:
     return next(o for o in _template()["objects"] if o["kind"] == kind and o["metadata"]["name"] == name)
 
 
+def _collector() -> dict:
+    return _object("OpenTelemetryCollector", "uc1-otel")
+
+
 def _collector_config() -> dict:
-    return yaml.safe_load(_object("ConfigMap", "uc1-otel-collector")["data"]["collector.yaml"])
+    return _collector()["spec"]["config"]
+
+
+def test_collector_is_run_by_the_red_hat_build_of_opentelemetry_operator():
+    collector = _collector()
+    assert collector["apiVersion"] == "opentelemetry.io/v1beta1"
+    assert collector["spec"]["mode"] == "deployment"
+    assert "image" not in collector["spec"]  # the operator's supported collector image
+    assert not any(o["kind"] in ("Deployment", "Service") for o in _template()["objects"])
 
 
 def test_agent_trace_relay_points_at_the_collector_service():
@@ -31,9 +43,8 @@ def test_agent_trace_relay_points_at_the_collector_service():
     relay = values["gatewayConfig"]["openshell.gateway.otlp.agent"]
     assert relay["enabled"] is True
     endpoint = urlparse(relay["endpoint"])
-    service = _object("Service", "uc1-otel-collector")
-    assert endpoint.hostname == service["metadata"]["name"]
-    assert endpoint.port == service["spec"]["ports"][0]["port"]
+    # The operator names the Service <name>-collector and exposes the otlp receiver's port.
+    assert endpoint.hostname == f"{_collector()['metadata']['name']}-collector"
     receiver = _collector_config()["receivers"]["otlp"]["protocols"]["http"]["endpoint"]
     assert receiver.endswith(f":{endpoint.port}")
 
@@ -60,8 +71,7 @@ def test_collector_writes_to_mlflow_with_its_service_account_and_routes_by_mode(
     routing = config["connectors"]["routing/relay-mode"]
     assert routing["default_pipelines"] == ["traces/redacted"]  # unknown modes never land in baseline
     assert routing["table"][0]["pipelines"] == ["traces/baseline"]
-    deployment = _object("Deployment", "uc1-otel-collector")
-    assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "uc1-trace-collector"
+    assert _collector()["spec"]["serviceAccount"] == "uc1-trace-collector"
 
 
 def test_collector_role_names_the_two_experiments_only():

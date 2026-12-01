@@ -72,9 +72,11 @@ attribute `demo.relay_mode` is the collector's routing key.
 ## Collector (`openshift/template.yaml`)
 
 The template's parameters come from `config.env` plus what `make deploy`
-looks up: `MLFLOW_TRACKING_URI` and the two experiment ids. The collector image
-is `docker.io/otel/opentelemetry-collector-contrib:0.165.0`; set
-`COLLECTOR_IMAGE` to use a mirror.
+looks up: `MLFLOW_TRACKING_URI` and the two experiment ids. The collector is an
+`OpenTelemetryCollector` (`opentelemetry.io/v1beta1`) that the Red Hat build of
+OpenTelemetry operator runs with its supported image; the template sets no
+image. A disconnected cluster mirrors it with the rest of the operator's
+images.
 
 ## Sandbox image (`agent/Containerfile`)
 

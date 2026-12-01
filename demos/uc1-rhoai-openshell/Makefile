@@ -138,6 +138,8 @@ check: ## Check config.env, cluster login, MLflow, Agent Sandbox, the OpenShell 
 	  || { echo "MLflow is not Available in OpenShift AI"; exit 1; }
 	@echo "MLflow:     $(MLFLOW_PUBLIC_URI) (workspace $(NAMESPACE))"
 	@$(OC) get crd sandboxes.agents.x-k8s.io >/dev/null 2>&1 || { echo "Agent Sandbox is not installed: make agent-sandbox-install"; exit 1; }
+	@$(OC) get crd opentelemetrycollectors.opentelemetry.io >/dev/null 2>&1 \
+	  || { echo "Red Hat build of OpenTelemetry operator is not installed (OperatorHub: opentelemetry-product)"; exit 1; }
 	@$(OC) -n $(NAMESPACE) get statefulset openshell >/dev/null 2>&1 || { echo "OpenShell gateway not installed in $(NAMESPACE): make openshell-install"; exit 1; }
 	@echo "OpenShell:  gateway $(OPENSHELL_GATEWAY) in $(NAMESPACE) (chart $(OPENSHELL_VERSION))"
 	@if [ "$(LLM)" != scripted ]; then \
@@ -188,12 +190,21 @@ bootstrap: ## Create the demo experiments in the MLflow workspace (as you, the c
 	  $(REDACTED_EXPERIMENT) $(BASELINE_EXPERIMENT) $(NOT_GRANTED_EXPERIMENT)
 
 deploy: ## Apply the collector, its MLflow identity and the image build (openshift/template.yaml)
+	@# Earlier versions ran the collector as a plain Deployment under the names the operator
+	@# now uses; remove those objects (no owner reference) so the operator can create its own.
+	@if $(OC) get deployment/uc1-otel-collector -n $(NAMESPACE) >/dev/null 2>&1 \
+	  && [ -z "$$($(OC) get deployment/uc1-otel-collector -n $(NAMESPACE) -o jsonpath='{.metadata.ownerReferences[0].kind}')" ]; then \
+	  echo "replacing the pre-operator collector (deployment, service, configmap uc1-otel-collector)"; \
+	  $(OC) delete deployment/uc1-otel-collector service/uc1-otel-collector configmap/uc1-otel-collector \
+	    -n $(NAMESPACE) --ignore-not-found; fi
 	$(OC) process -f openshift/template.yaml --param-file=$(CONFIG) --ignore-unknown-parameters \
 	  -p MLFLOW_TRACKING_URI=$(MLFLOW_TRACKING_URI) \
 	  -p REDACTED_EXPERIMENT=$(REDACTED_EXPERIMENT) -p BASELINE_EXPERIMENT=$(BASELINE_EXPERIMENT) \
 	  -p REDACTED_EXPERIMENT_ID=$$($(call experiment_id,$(REDACTED_EXPERIMENT))) \
 	  -p BASELINE_EXPERIMENT_ID=$$($(call experiment_id,$(BASELINE_EXPERIMENT))) \
 	  | $(OC) apply -n $(NAMESPACE) -f -
+	@# The operator creates deployment/uc1-otel-collector from opentelemetrycollector/uc1-otel.
+	@for i in $$(seq 1 60); do $(OC) get deployment/uc1-otel-collector -n $(NAMESPACE) >/dev/null 2>&1 && break; sleep 2; done
 	$(OC) rollout status deployment/uc1-otel-collector -n $(NAMESPACE) --timeout=300s
 
 build: ## Build the agent sandbox image in-cluster from the local sources

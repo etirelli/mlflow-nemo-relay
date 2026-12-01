@@ -22,7 +22,7 @@ to **MLflow in Red Hat OpenShift AI**.
 | [NeMo Relay](https://github.com/NVIDIA/NeMo-Relay) (`nemo-relay[langgraph]`) | 0.11.2 | Agent runtime: managed tool/LLM execution, `pii_redaction` plugin, OTLP export |
 | [LangGraph](https://github.com/langchain-ai/langgraph) / LangChain | 1.2 / 1.4 | The agent (`create_agent` with `NemoRelayMiddleware`) |
 | MLflow in Red Hat OpenShift AI | 3.6 / 3.7 (MLflow 3.15 / 3.17) | Per-project workspace, Kubernetes RBAC on experiments, OTLP ingestion through the data science gateway |
-| [OpenTelemetry Collector](https://github.com/open-telemetry/opentelemetry-collector-contrib) (contrib) | 0.165.0 | Receives the traces from the OpenShell relay, adds the collector's service-account token, routes each Relay mode to its experiment |
+| [Red Hat build of OpenTelemetry](https://docs.redhat.com/en/documentation/red_hat_build_of_opentelemetry/) (operator `opentelemetry-product`, `OpenTelemetryCollector` CR) | 0.158.0 | Receives the traces from the OpenShell relay, adds the collector's service-account token, routes each Relay mode to its experiment |
 | OpenShift | 4.19+ (validated on 4.22, ROSA) | Landlock is in the RHCOS kernel from 4.19; OVN-Kubernetes enforces the sandbox NetworkPolicies |
 | Any OpenAI-compatible LLM | — | Configured in `config.env`; the key comes from a Kubernetes Secret into an OpenShell provider. Or the built-in scripted model. |
 
@@ -71,6 +71,9 @@ Prerequisites:
 - `oc` logged in to an OpenShift 4.19+ cluster with OpenShift AI and MLflow
   (`oc get mlflow mlflow` reports `Available`). The first install needs
   cluster-admin, for the cluster-scoped Agent Sandbox controller.
+- The **Red Hat build of OpenTelemetry** operator (OperatorHub,
+  `opentelemetry-product`, all namespaces). The OpenShift AI monitoring stack
+  uses it too, so it is often already installed. It runs the trace collector.
 - **helm** 3 or later, the **openshell** CLI 0.1.9, and **uv**.
 - An OpenAI-compatible LLM endpoint and its API key in a Secret, or none at
   all with the scripted model.
@@ -127,7 +130,7 @@ uc1-rhoai-openshell/
 │   ├── values-openshift.yaml      # OpenShell Helm values: restricted-v2 SCC, mTLS, agent trace relay -> collector
 │   ├── policy.yaml                # sandbox policy: filesystem rules, no network destination of its own
 │   └── providers/llm.yaml.tmpl    # LLM provider: POST <prefix>/chat/completions only, key injection
-├── openshift/template.yaml # collector + its MLflow identity (SA, Role, RoleBinding), trusted CA, image build
+├── openshift/template.yaml # OpenTelemetryCollector + its MLflow identity (SA, Role, RoleBinding), trusted CA, image build
 ├── relay/
 │   ├── plugins.redacted.toml      # Relay policy: OTLP -> OpenShell agent trace relay + pii_redaction
 │   └── plugins.baseline.toml      # same exporters, no redaction

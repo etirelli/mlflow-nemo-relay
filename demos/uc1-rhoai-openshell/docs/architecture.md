@@ -25,7 +25,7 @@ which is also the MLflow workspace:
 | `os-supervisor-<id>` pods | The gateway, one per sandbox | The trusted side of each sandbox: policy engine, egress proxy, credential injection, agent trace relay |
 | `default--<sandbox>` pods | Agent Sandbox controller, from the `Sandbox` resource the gateway creates | The untrusted workload: the agent, from the demo image, with `/sandbox` on a PVC |
 | NetworkPolicies `openshell-sandbox-*`, `os-control-<id>` | Chart and driver | Workload pods accept only their supervisor and initiate no connections; supervisors own egress |
-| `deploy/uc1-otel-collector` | `openshift/template.yaml` (`make deploy`) | Receives the relayed traces, adds the MLflow identity, routes by Relay mode |
+| `opentelemetrycollector/uc1-otel` → `deploy/uc1-otel-collector`, `svc/uc1-otel-collector` | `openshift/template.yaml` (`make deploy`); the Red Hat build of OpenTelemetry operator creates the Deployment and Service | Receives the relayed traces, adds the MLflow identity, routes by Relay mode |
 | `sa/uc1-trace-collector`, `role/uc1-trace-writer` | `openshift/template.yaml` | The only MLflow identity in the demo: `get`/`update` on the two demo experiments |
 | `bc/uc1-agent`, `is/uc1-agent` | `openshift/template.yaml` | In-cluster build of the sandbox image (`make build`) |
 

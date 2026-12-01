@@ -48,9 +48,16 @@ or the LLM provider missing (`make provider`, or `LLM=scripted`).
 from `istag/uc1-agent:latest`. After `make build`, recreate the sandboxes.
 
 **The build fails with `toomanyrequests` from Docker Hub.** The sandbox image is
-UBI-based and pulls from `registry.access.redhat.com`. Only the collector image
-comes from Docker Hub; mirror it and set `COLLECTOR_IMAGE` in the template
-parameters if your cluster hits the anonymous limit.
+UBI-based and pulls from `registry.access.redhat.com`, and the collector is the
+Red Hat build of OpenTelemetry image from `registry.redhat.io`. Docker Hub is
+not involved; check the Containerfile's base image and the build's pull secret.
+
+**`make deploy` times out waiting for `deployment/uc1-otel-collector`.** The
+operator creates it from `opentelemetrycollector/uc1-otel`. Check
+`oc describe opentelemetrycollector uc1-otel` and the operator logs in
+`openshift-opentelemetry-operator`. If its webhook rejects the CR right after a
+cluster upgrade, delete the operator pods (it detects cert-manager only at
+startup; `oc rollout restart` is reverted by OLM).
 
 ## Traces
 
