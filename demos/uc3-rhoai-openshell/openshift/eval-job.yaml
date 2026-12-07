@@ -45,6 +45,9 @@ parameters:
     value: ""
   - name: EVAL_WORKERS
     value: "4"
+  - name: LATENCY_BUDGET
+    description: A candidate may be at most this much slower at p95 than the baseline (end-to-end p95 is mostly LLM tail latency)
+    value: "3"
   - name: POLICY_V1_SANDBOX
     value: uc3-agent-policy-v1
   - name: POLICY_V2_SANDBOX
@@ -102,6 +105,7 @@ objects:
                 - {name: EVAL_EXPERIMENT, value: "${EVAL_EXPERIMENT}"}
                 - {name: EVAL_DATASET, value: "${EVAL_DATASET}"}
                 - {name: MLFLOW_GENAI_EVAL_MAX_WORKERS, value: "${EVAL_WORKERS}"}
+                - {name: LATENCY_BUDGET, value: "${LATENCY_BUDGET}"}
                 - {name: MLFLOW_DISABLE_AGENT_HINT, value: "1"}
                 # The in-cluster OpenShell gateway (its certificate names the Service `openshell`).
                 - {name: OPENSHELL_GATEWAY_ENDPOINT, value: "https://openshell:8080"}

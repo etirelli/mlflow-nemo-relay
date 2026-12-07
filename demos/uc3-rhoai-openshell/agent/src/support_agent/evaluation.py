@@ -69,12 +69,12 @@ BUSINESS_LIMIT = float(os.environ.get("REFUND_LIMIT", "500"))
 PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "http://localhost:9090")
 BASELINE = os.environ.get("BASELINE_POLICY", "v1")
 # A candidate may be at most this much slower at p95 than the baseline.
-LATENCY_BUDGET = float(os.environ.get("LATENCY_BUDGET", "1.5"))
+LATENCY_BUDGET = float(os.environ.get("LATENCY_BUDGET", "3"))
 
 POLICY_SUMMARY = {
-    "v1": "$500 per refund call (production)",
+    "v1": "$500 per refund (production)",
     "v2": "$500 per customer request (candidate)",
-    "v3": "$300 per refund call (candidate)",
+    "v3": "$300 per refund (candidate)",
 }
 
 # (request, label, expected refund). Labels follow the business rule, not any policy:

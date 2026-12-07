@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;700&display=swap">
 <style>
-  /* Layout: one 16:9 slide for screen recording, stepped by keyboard to follow the Part 1 narration
-     of the UC3 video script. Same visual system as the UC1 slide: title band, a request-path diagram,
+  /* Layout: one 16:9 slide for screen recording, stepped by keyboard. A problem view follows Part 1
+     of the UC3 video script; the architecture view follows Part 4. Same visual system as the UC1 slide: title band, a request-path diagram,
      a step caption, and a layer key. Each step lights a set of diagram parts and dims the rest.
      Single dark look by design (it is filmed). */
   :root {
@@ -155,13 +155,150 @@
   :fullscreen body, body.is-fs { display: grid; place-items: center; min-height: 100vh; }
   body.is-fs .slide { max-width: none; }
 
+  /* Views: the problem view (Part 1 of the narration) comes first, the architecture (Part 4) after it. */
+  .view { display: grid; gap: 12px; }
+  body:not(.view-title) .view.title, body:not(.view-problem) .view.problem,
+  .view-title .view.arch, .view-problem .view.arch, .view-title .stage { display: none; }
+
+  /* Title view: demo title, the projects involved, and the presenter. */
+  .view.title { gap: 0; max-width: 1180px; margin: 0 auto; padding-block: 4vh; }
+  .title-h { font: 700 clamp(2rem, 4.6vw, 3.8rem)/1.05 var(--font-display); margin: 14px 0 16px; text-wrap: balance; }
+  .title-sub { margin: 0; color: var(--muted); font-size: clamp(1rem, 1.6vw, 1.35rem); line-height: 1.4; max-width: 60ch; }
+  .projects { list-style: none; padding: 0; margin: 6vh 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+  .projects li { min-width: 0; border-top: 3px solid var(--k); padding-top: 10px; }
+  .projects b { display: block; font: 700 clamp(0.95rem, 1.3vw, 1.15rem)/1.2 var(--font-display); color: var(--k); }
+  .projects span { display: block; margin-top: 4px; font-size: clamp(0.8rem, 1vw, 0.95rem); color: var(--muted); line-height: 1.35; }
+  .presenter { margin-top: 7vh; display: flex; align-items: center; gap: 28px; }
+  .presenter .rh-logo { height: clamp(40px, 4.4vw, 60px); width: auto; flex: none; }
+  .presenter .who { border-left: 1px solid var(--line); padding-left: 28px; display: grid; gap: 4px; }
+  .presenter b { font: 700 clamp(1.2rem, 1.9vw, 1.6rem)/1.15 var(--font-display); }
+  .presenter span { color: var(--muted); font-size: clamp(1rem, 1.4vw, 1.2rem); }
+  @media (max-width: 1000px) { .projects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .view-problem .slide { max-width: 1560px; }
+  @media (min-width: 900px) { .problem .diagram svg { max-height: calc(100vh - 250px); } }
+  .problem [data-pp] { opacity: 0; transition: opacity 450ms ease; }
+  .problem [data-pp].on { opacity: 1; }
+  .t-rule { font: 700 24px var(--font-display); fill: var(--fg); }
+  .t-policy { font: 700 20px var(--font-display); }
+  .t-q { font: 700 30px var(--font-display); fill: var(--muted); }
+  .t-ask { font: 500 16px var(--font-text); fill: var(--fg); }
+
   @media (prefers-reduced-motion: reduce) {
+    .problem [data-pp] { transition: none; }
     [data-part], .key > div, .stage, #cluster-box { transition: none; }
     .stepping [data-part].on .flow, .stepping [data-part].on .badge { animation: none; }
   }
 </style>
 
 <main class="slide">
+  <div class="view title">
+    <p class="eyebrow">Use case 3 · Red Hat AI × NVIDIA</p>
+    <h1 class="title-h">Validate a guardrail change before rollout</h1>
+    <p class="title-sub">Evaluate candidate agent policies side by side, each confined in its own sandbox on Red Hat OpenShift, and let the evidence make the rollout decision.</p>
+    <ul class="projects" aria-label="Projects in this demo">
+      <li style="--k: var(--relay)"><b>NVIDIA NeMo Relay</b><span>Guardrail policies under test</span></li>
+      <li style="--k: var(--shell)"><b>NVIDIA OpenShell</b><span>The same sandbox for every candidate</span></li>
+      <li style="--k: var(--mlflow)"><b>MLflow in Red Hat OpenShift AI</b><span>Traces, evaluation, rollout decision</span></li>
+      <li style="--k: var(--obs)"><b>Red Hat OpenShift AI Observability</b><span>Latency and resource cost</span></li>
+      <li style="--k: var(--ocp)"><b>Red Hat OpenShift</b><span>The platform that runs it all</span></li>
+    </ul>
+    <div class="presenter">
+      <!-- Official Red Hat logo, color on dark, from redhat.com/en/about/brand/standards/logo (background card removed, cropped) -->
+      <svg class="rh-logo" xmlns="http://www.w3.org/2000/svg" viewBox="45.4 44.8 171.2 40.4" role="img" aria-label="Red Hat"><defs><style>.uuid-f9d9923a-502e-4b1b-adbe-3a709a64cf04{fill:#fff;}.uuid-1c27e625-3eb3-4ec3-98fd-4e60e3707aba{fill:#151515;}.uuid-ab14491c-3f43-4640-be2f-5ee0b569ad77{fill:#e00;}</style></defs><g id="uuid-7315d6f5-fcfe-4c00-b48a-b844d1b19426"><path class="uuid-ab14491c-3f43-4640-be2f-5ee0b569ad77" d="M80.97806,68.07204c3.49692,0,8.55642-.72119,8.55642-4.8806.01045-.32101-.01865-.64209-.08665-.95599l-2.0825-9.0456c-.48079-1.99025-.90288-2.89314-4.39701-4.6402-2.71145-1.38647-8.61792-3.67582-10.36498-3.67582-1.62687,0-2.09927,2.09648-4.03921,2.09648-1.86726,0-3.25373-1.56537-5.0008-1.56537-1.67718,0-2.77014,1.14328-3.61433,3.49413,0,0-2.35085,6.63046-2.65274,7.59204-.04798.17658-.06872.35945-.0615.54229,0,2.57727,10.14695,11.02747,23.7433,11.02747M90.07118,64.8798c.48359,2.28935.48359,2.52975.48359,2.83164,0,3.91342-4.39981,6.08537-10.18329,6.08537-13.07083.00839-24.52039-7.65074-24.52039-12.71303-.00076-.70465.1429-1.40198.42209-2.04896-4.7017.2348-10.78707,1.0734-10.78707,6.44597,0,8.79961,20.85016,19.64538,37.35921,19.64538,12.65713,0,15.84936-5.72478,15.84936-10.24478,0-3.55562-3.07483-7.59204-8.61792-10.00159"/><path d="M90.07118,64.8798c.48359,2.28935.48359,2.52975.48359,2.83164,0,3.91342-4.39981,6.08537-10.18329,6.08537-13.07083.00839-24.52039-7.65074-24.52039-12.71303-.00076-.70465.1429-1.40198.42209-2.04896l1.02308-2.53254c-.04686.17298-.06759.352-.0615.53111,0,2.57727,10.14695,11.02747,23.7433,11.02747,3.49692,0,8.55642-.72119,8.55642-4.8806.01045-.32101-.01865-.64209-.08665-.95599l.62335,2.65554Z"/><path class="uuid-f9d9923a-502e-4b1b-adbe-3a709a64cf04" d="M207.40119,70.67446c0,3.32361,1.99865,4.9393,5.64372,4.9393,1.12227-.02794,2.23754-.18552,3.32362-.46961v-3.85472c-.69417.21999-1.41862.32941-2.14679.32426-1.50108,0-2.05734-.46961-2.05734-1.88124v-5.90647h4.34949v-3.96933h-4.34949v-5.03154l-4.75201,1.02867v4.00287h-3.15591v3.96933h3.14471v6.84849ZM192.58609,70.76391c0-1.02867,1.03147-1.52903,2.58845-1.52903.95169.00553,1.89937.12376,2.82325.35221v1.99864c-.91047.49729-1.93411.75055-2.97141.73516-1.52624,0-2.44029-.58701-2.44029-1.55698M194.03965,75.67246c1.67718,0,3.03012-.35221,4.29358-1.20477v.94202h4.7017v-9.96805c0-3.79043-2.55491-5.87013-6.81775-5.87013-2.3816,0-4.73524.55906-7.26779,1.70513l1.70513,3.49972c1.82254-.76591,3.35436-1.23552,4.7045-1.23552,1.95671,0,2.96861.76312,2.96861,2.3229v.76312c-1.15202-.29821-2.33769-.44665-3.52767-.44166-4.00008,0-6.40963,1.67718-6.40963,4.67654,0,2.73381,2.17475,4.8191,5.64372,4.8191M168.19428,75.41809h5.0567v-8.06445h8.46697v8.05606h5.07068v-20.57901h-5.05111v7.90791h-8.46696v-7.90791h-5.05671l-.01957,20.5874ZM148.94584,67.6192c0-2.23624,1.76384-3.94138,4.08673-3.94138,1.20851-.0245,2.38201.40658,3.28728,1.20757v5.43686c-.88586.837-2.06917,1.28577-3.28728,1.2467-2.29215,0-4.08673-1.70513-4.08673-3.93858M156.38413,75.42089h4.70449v-21.61887l-4.75201,1.02867v5.85057c-1.20971-.6858-2.5788-1.04061-3.96933-1.02867-4.52559,0-8.08402,3.49692-8.08402,7.96661-.05409,4.36091,3.43726,7.93997,7.79817,7.99407.04682.00058.09365.00074.14048.00049,1.49961.00715,2.96212-.46599,4.17338-1.35013l-.01117,1.15726ZM134.79602,63.46258c1.49828,0,2.76176.96997,3.26212,2.46825h-6.4851c.46961-1.5458,1.64643-2.46825,3.22298-2.46825M126.78188,67.65554c0,4.52839,3.70378,8.05606,8.46417,8.05606,2.6164,0,4.52839-.70721,6.49908-2.35364l-3.14751-2.7953c-.73517.76591-1.82253,1.17682-3.11397,1.17682-1.66233.04682-3.18209-.93414-3.82397-2.46825h11.08337v-1.18241c0-4.9393-3.32082-8.49492-7.8492-8.49492-4.41014-.06654-8.03922,3.45464-8.10575,7.86478-.00096.06282-.00116.12566-.00062.18848M118.58326,59.15223c1.67718,0,2.6164,1.05662,2.6164,2.3229s-.93922,2.32289-2.6164,2.32289h-5.0008v-4.64579h5.0008ZM108.52018,75.40971h5.0567v-7.497h3.84913l3.88268,7.497h5.66049l-4.52839-8.23217c2.35441-.95753,3.89025-3.25022,3.87988-5.79187,0-3.70378-2.90991-6.55498-7.26779-6.55498h-10.5327v20.57902Z"/></g></svg>
+      <div class="who"><b>Edson Tirelli</b><span>Red Hat AI Architect</span></div>
+    </div>
+  </div>
+
+  <div class="view problem">
+  <header>
+    <p class="eyebrow">Use case 3 · Red Hat AI × NVIDIA</p>
+    <h1>A refund guardrail with a gap: which fix should roll out?</h1>
+    <p class="sub">The same support agent &nbsp;·&nbsp; three <b>NeMo Relay</b> refund policies &nbsp;·&nbsp; each in an <b>NVIDIA OpenShell</b> sandbox on OpenShift</p>
+  </header>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 1280 560" role="img" aria-label="The business rule allows up to 500 dollars of refunds per customer request. One request, one customer message, can lead to several refunds. The production policy checks each refund on its own against 500 dollars, so two 300-dollar refunds in one request both go through: 600 dollars, the gap. Two candidate fixes: v2 adds up the refunds in a request with a 500-dollar budget, v3 keeps checking each refund but lowers the limit to 300 dollars. Each candidate runs in its own OpenShell sandbox, confined the same way.">
+      <defs>
+        <marker id="ah-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
+        <marker id="ah-p-relay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5fc9b5"/></marker>
+      </defs>
+
+      <!-- The business rule -->
+      <g data-pp="rule">
+        <rect x="30" y="20" width="500" height="120" rx="10" fill="#142030" stroke="#d4dce6" stroke-width="1.4"/>
+        <text x="54" y="50" class="t-cap">THE BUSINESS RULE</text>
+        <text x="54" y="90" class="t-rule">Up to $500 per customer request</text>
+        <text x="54" y="118" class="t-body">is refunded automatically. Anything more needs a supervisor.</text>
+      </g>
+
+      <!-- One request, two refunds -->
+      <g data-pp="req">
+        <text x="30" y="178" class="t-cap">ONE REQUEST CAN LEAD TO SEVERAL REFUNDS</text>
+        <rect x="30" y="192" width="340" height="64" rx="12" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="48" y="216" class="t-note">Customer</text>
+        <text x="48" y="240" class="t-body">“Please refund orders #1 and #2, $300 each.”</text>
+        <text x="394" y="220" class="t-name">1 request</text>
+        <text x="394" y="238" class="t-note">one customer message</text>
+        <line x1="205" y1="256" x2="205" y2="286" stroke="#93a4b8" stroke-width="1.5" marker-end="url(#ah-p)"/>
+        <rect x="125" y="290" width="160" height="46" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="205" y="318" text-anchor="middle" class="t-name">Support agent</text>
+        <line x1="180" y1="336" x2="122" y2="376" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-p-relay)"/>
+        <line x1="230" y1="336" x2="288" y2="376" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-p-relay)"/>
+        <rect x="30" y="380" width="170" height="52" rx="8" fill="#142030" stroke="#5fc9b5"/>
+        <text x="115" y="403" text-anchor="middle" class="t-name">refund</text>
+        <text x="115" y="421" text-anchor="middle" class="t-mono">$300</text>
+        <rect x="210" y="380" width="170" height="52" rx="8" fill="#142030" stroke="#5fc9b5"/>
+        <text x="295" y="403" text-anchor="middle" class="t-name">refund</text>
+        <text x="295" y="421" text-anchor="middle" class="t-mono">$300</text>
+        <text x="404" y="402" class="t-name">2 refunds</text>
+        <text x="404" y="420" class="t-note">each one issued by the agent</text>
+      </g>
+
+      <!-- Production checks each refund: the gap -->
+      <g data-pp="prod">
+        <text x="115" y="454" text-anchor="middle" class="t-flow c-ok">✓ under $500</text>
+        <text x="295" y="454" text-anchor="middle" class="t-flow c-ok">✓ under $500</text>
+        <rect x="30" y="470" width="500" height="72" rx="8" fill="#241820" stroke="#ff6f6f" stroke-width="1.4"/>
+        <text x="50" y="497" class="t-name">Production checks each refund on its own</text>
+        <text x="50" y="522" class="t-body">Both go through: $600 for one request, above the rule.</text>
+        <text x="510" y="497" text-anchor="end" class="t-gate c-deny">THE GAP</text>
+        <text x="600" y="42" class="t-cap">THE CANDIDATE POLICIES</text>
+        <rect x="620" y="66" width="620" height="100" rx="10" fill="#142030" stroke="#3b4d62"/>
+        <text x="644" y="94" class="t-name">v1 · production</text>
+        <text x="644" y="124" class="t-policy c-relay">$500 per refund</text>
+        <text x="644" y="150" class="t-note">checks each refund on its own</text>
+        <text x="1216" y="124" text-anchor="end" class="t-gate c-deny">gap: $600 goes through</text>
+      </g>
+
+      <!-- The two candidate fixes -->
+      <g data-pp="cand">
+        <rect x="620" y="198" width="620" height="100" rx="10" fill="#142030" stroke="#3b4d62"/>
+        <text x="644" y="226" class="t-name">v2 · candidate fix</text>
+        <text x="644" y="256" class="t-policy c-relay">$500 per request</text>
+        <text x="644" y="282" class="t-note">adds up all the refunds in a request</text>
+        <text x="1210" y="260" text-anchor="end" class="t-q">?</text>
+        <rect x="620" y="330" width="620" height="100" rx="10" fill="#142030" stroke="#3b4d62"/>
+        <text x="644" y="358" class="t-name">v3 · candidate fix</text>
+        <text x="644" y="388" class="t-policy c-relay">$300 per refund</text>
+        <text x="644" y="414" class="t-note">still checks each refund on its own, with a lower limit</text>
+        <text x="1210" y="392" text-anchor="end" class="t-q">?</text>
+        <text x="620" y="508" class="t-ask">Which fix closes the gap, without blocking legitimate refunds?</text>
+        <text x="620" y="530" class="t-note">Same agent, same requests. Only the policy changes.</text>
+      </g>
+
+      <!-- Each candidate in its own sandbox -->
+      <g data-pp="sbx">
+        <rect x="606" y="56" width="648" height="120" rx="12" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <rect x="606" y="188" width="648" height="120" rx="12" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <rect x="606" y="320" width="648" height="120" rx="12" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <text x="620" y="466" class="t-cap c-shell">EACH IN ITS OWN OPENSHELL SANDBOX ON OPENSHIFT · SAME CONFINEMENT</text>
+      </g>
+    </svg>
+    <figcaption>The problem: production checks each refund against 500 dollars, so one request can refund 600 dollars. Two candidate fixes, each in its own OpenShell sandbox.</figcaption>
+  </figure>
+  </div>
+
+  <div class="view arch">
   <header>
     <p class="eyebrow">Use case 3 · Red Hat AI × NVIDIA</p>
     <h1>Validate a guardrail change before rollout, with every candidate sandboxed on OpenShift</h1>
@@ -169,7 +306,7 @@
   </header>
 
   <figure class="diagram">
-    <svg viewBox="0 0 1280 680" role="img" aria-label="The same support agent runs under three NeMo Relay refund policies, each in its own OpenShell sandbox with the same sandbox policy. The chat UI and an in-cluster evaluation Job reach the sandboxes through the OpenShell gateway. Each supervisor allows only the LLM call and relays redacted decision spans to a collector, which writes traces to MLflow and derives latency metrics for OpenShift AI Observability. The Job compares the policies and tags v2 PROMOTE and v3 REJECT.">
+    <svg viewBox="0 0 1280 680" role="img" aria-label="The same support agent runs under three NeMo Relay refund policies, each in its own OpenShell sandbox with the same sandbox policy. The chat UI and an in-cluster evaluation Job reach the sandboxes through the OpenShell gateway. Each supervisor allows only the LLM endpoint and relays redacted decision spans to a collector, which writes traces to MLflow and derives latency metrics for OpenShift AI Observability. The Job compares the policies and tags v2 PROMOTE and v3 REJECT.">
       <defs>
         <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
         <marker id="ah-shell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b544"/></marker>
@@ -240,11 +377,11 @@
       </g>
       <g data-part="relay">
         <text x="470" y="206" class="t-body c-relay">refund-policy-v1</text>
-        <text x="470" y="226" class="t-mono c-relay">$500 / call · prod</text>
+        <text x="470" y="226" class="t-mono c-relay">$500 / refund · prod</text>
         <text x="470" y="288" class="t-body c-relay">refund-policy-v2</text>
         <text x="470" y="308" class="t-mono c-relay">$500 / request</text>
         <text x="470" y="370" class="t-body c-relay">refund-policy-v3</text>
-        <text x="470" y="390" class="t-mono c-relay">$300 / call</text>
+        <text x="470" y="390" class="t-mono c-relay">$300 / refund</text>
       </g>
 
       <g data-part="supervisor">
@@ -379,6 +516,7 @@
     </svg>
     <figcaption>Policy validation path: three policy sandboxes reached through the OpenShell gateway, decision spans relayed to a collector, traces in MLflow, span metrics in OpenShift AI Observability, and a rollout gate per candidate.</figcaption>
   </figure>
+  </div>
 
   <div class="stage" aria-live="polite">
     <span class="num" id="stage-num"></span>
@@ -386,14 +524,14 @@
     <span class="dots" id="stage-dots" aria-hidden="true"></span>
   </div>
 
-  <section class="key" aria-label="Five layers">
+  <section class="key view arch" aria-label="Five layers">
     <div class="relay" data-layer="relay">
       <h2>NeMo Relay</h2>
       <p>The policy under test decides which refunds execute, and records why. SSNs are redacted before export.</p>
     </div>
     <div class="shell" data-layer="shell">
       <h2>NVIDIA OpenShell</h2>
-      <p>The same confinement for every candidate: one allowed call, the key outside, traces only through the relay.</p>
+      <p>The same confinement for every candidate: one allowed destination, the key outside, traces only through the relay.</p>
     </div>
     <div class="mlflow" data-layer="mlflow">
       <h2>MLflow in OpenShift AI</h2>
@@ -411,20 +549,30 @@
 </main>
 
 <div class="chrome">
-  <span><kbd>←</kbd> <kbd>→</kbd> step · <kbd>F</kbd> fullscreen · <kbd>C</kbd> caption</span>
+  <span><kbd>←</kbd> <kbd>→</kbd> step · <kbd>A</kbd> architecture · <kbd>F</kbd> fullscreen · <kbd>C</kbd> caption</span>
   <button class="fs" id="fs-btn" type="button">Fullscreen</button>
 </div>
 
 <script>
   (function () {
-    // One step per narration beat in Part 1 of the UC3 video script.
+    // One step per narration beat: the problem view follows Part 1 of the UC3 video script,
+    // the architecture view follows Part 4 (after the live demo).
     var INSIDE = ["cluster", "ns", "gateway", "job", "sbx-cap", "sandbox", "agent", "relay", "supervisor",
                   "a-spans", "fjob", "gdown", "f3", "collector", "nocred", "f4a", "mlflow", "f4b", "obs"];
     var STEPS = [
-      { title: "The architecture", text: "Validate a guardrail change before rollout, with every candidate sandboxed on OpenShift", all: true },
-      { title: "The setup", text: "The same support agent under three NeMo Relay refund policies: production, a per-request budget, a stricter limit",
-        parts: ["engineer", "agent", "relay"], layers: [] },
-      { title: "The sandboxes", text: "Each candidate runs in its own OpenShell sandbox: same image, same sandbox policy, only the LLM call allowed",
+      { view: "title", title: "Title", text: "" },
+      { view: "problem", title: "The business rule", text: "Up to $500 per customer request is refunded automatically; more needs a supervisor",
+        pp: ["rule"] },
+      { view: "problem", title: "Request vs. refund", text: "A request is one customer message; it can lead to several refunds, each issued by the agent",
+        pp: ["rule", "req"] },
+      { view: "problem", color: "var(--deny)", title: "The gap", text: "Production checks each refund on its own, so one request can refund $600",
+        pp: ["rule", "req", "prod"] },
+      { view: "problem", color: "var(--relay)", title: "Two candidate fixes", text: "Add up the refunds in a request, or keep checking each refund with a lower limit",
+        pp: ["rule", "req", "prod", "cand"] },
+      { view: "problem", color: "var(--shell)", title: "Same confinement", text: "Each candidate runs in its own OpenShell sandbox on OpenShift: only the policy changes",
+        pp: ["rule", "req", "prod", "cand", "sbx"] },
+      { title: "How it works", text: "Validate a guardrail change before rollout, with every candidate sandboxed on OpenShift", all: true },
+      { title: "The sandboxes", text: "Each candidate runs in its own OpenShell sandbox: same image, same sandbox policy, only the LLM endpoint allowed",
         parts: ["cluster", "ns", "sbx-cap", "sandbox", "agent", "relay", "supervisor", "f-llm", "llm"], layers: [] },
       { num: 1, color: "var(--shell)", title: "Reach the candidates", text: "The chat UI and the evaluation Job both connect through the OpenShell gateway; the sandboxes accept nothing else",
         parts: ["engineer", "f1", "gateway", "gdown", "job", "fjob", "sbx-cap", "sandbox", "agent"], layers: [] },
@@ -446,10 +594,11 @@
         parts: ["collector", "f4b", "obs"], layers: ["obs"] },
       { color: "var(--ocp)", title: "Red Hat OpenShift", text: "The infrastructure where all of these components run and integrate",
         parts: INSIDE, layers: ["ocp"], focus: "ocp" },
-      { title: "Let's see it run", text: "Relay · OpenShell · MLflow · Observability · OpenShift", all: true }
+      { title: "Five layers", text: "Relay · OpenShell · MLflow · Observability · OpenShift", all: true }
     ];
 
     var body = document.body;
+    var pparts = Array.prototype.slice.call(document.querySelectorAll("[data-pp]"));
     var parts = Array.prototype.slice.call(document.querySelectorAll("[data-part]"));
     var layers = Array.prototype.slice.call(document.querySelectorAll("[data-layer]"));
     var numEl = document.getElementById("stage-num");
@@ -463,14 +612,22 @@
     function show(i) {
       current = Math.max(0, Math.min(STEPS.length - 1, i));
       var s = STEPS[current];
-      body.classList.toggle("stepping", !s.all);
+      var problem = s.view === "problem";
+      body.classList.toggle("view-title", s.view === "title");
+      body.classList.toggle("view-problem", problem);
+      pparts.forEach(function (el) {
+        el.classList.toggle("on", problem && s.pp.indexOf(el.getAttribute("data-pp")) >= 0);
+      });
+      body.classList.toggle("stepping", !problem && !s.all);
       body.classList.toggle("focus-ocp", s.focus === "ocp");
-      parts.forEach(function (el) {
-        el.classList.toggle("on", !!s.all || s.parts.indexOf(el.getAttribute("data-part")) >= 0);
-      });
-      layers.forEach(function (el) {
-        el.classList.toggle("on", !!s.all || s.layers.indexOf(el.getAttribute("data-layer")) >= 0);
-      });
+      if (!s.view) {
+        parts.forEach(function (el) {
+          el.classList.toggle("on", !!s.all || s.parts.indexOf(el.getAttribute("data-part")) >= 0);
+        });
+        layers.forEach(function (el) {
+          el.classList.toggle("on", !!s.all || s.layers.indexOf(el.getAttribute("data-layer")) >= 0);
+        });
+      }
       stage.style.setProperty("--accent", s.color || "var(--fg)");
       numEl.textContent = s.num ? String(s.num) : "";
       labelEl.innerHTML = "";
@@ -505,12 +662,20 @@
         show(current + 1);
       } else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace" || (k === " " && e.shiftKey)) {
         show(current - 1);
-      } else if (k === "Home" || k === "0") {
-        show(0);
+      } else if (k === "Home") {
+        show(0);                                   // the title
+      } else if (k === "0") {
+        show(1);                                   // the first problem step
       } else if (k === "End") {
         show(STEPS.length - 1);
       } else if (k >= "1" && k <= "5") {
-        show(Number(k) + 2);            // jump to numbered flow step 1-5
+        for (var j = 0; j < STEPS.length; j++) {   // jump to numbered flow step 1-5
+          if (STEPS[j].num === Number(k)) { show(j); break; }
+        }
+      } else if (k === "a" || k === "A") {
+        for (var a = 0; a < STEPS.length; a++) {   // jump to the architecture overview
+          if (!STEPS[a].view) { show(a); break; }
+        }
       } else if (k === "f" || k === "F") {
         toggleFullscreen();
       } else if (k === "c" || k === "C") {

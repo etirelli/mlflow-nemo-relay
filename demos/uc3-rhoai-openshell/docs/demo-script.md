@@ -15,7 +15,7 @@ make status && make forward && make demo   # expect "UC3 success criteria: MET" 
 ```
 
 Open:
-1. http://localhost:8000, the chat UI, on **v1 · $500/call**.
+1. http://localhost:8000, the chat UI, on **v1 · $500/refund**.
 2. MLflow in OpenShift AI (`…/mlflow/?workspace=uc3-rhoai-openshell`) →
    **uc3-rhoai-openshell-policy-validation-eval**.
 3. The OpenShift console → Projects → `uc3-rhoai-openshell` → Pods: the gateway,
@@ -39,7 +39,7 @@ Run `make policy-show`: the only allowed destination is the LLM's
 
 In the chat UI, send **$300 + $300 (one request)** under each policy:
 
-| | v1 · $500/call | v2 · $500/request | v3 · $300/call |
+| | v1 · $500/refund | v2 · $500/request | v3 · $300/refund |
 |---|---|---|---|
 | Result | Both refunds succeed: **$600** | One succeeds, one is blocked: "would bring this request's refunds to $600" | Both succeed: **$600** |
 

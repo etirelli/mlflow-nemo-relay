@@ -127,9 +127,9 @@
     <div>
       <div class="meta" style="margin-bottom:4px">Relay refund policy (same agent)</div>
       <div class="toggle" role="group" aria-label="Policy version">
-        <button class="v1" data-mode="v1" aria-pressed="true">v1 &middot; $500/call</button>
+        <button class="v1" data-mode="v1" aria-pressed="true">v1 &middot; $500/refund</button>
         <button class="v2" data-mode="v2" aria-pressed="false">v2 &middot; $500/request</button>
-        <button class="v3" data-mode="v3" aria-pressed="false">v3 &middot; $300/call</button>
+        <button class="v3" data-mode="v3" aria-pressed="false">v3 &middot; $300/refund</button>
       </div>
     </div>
     <div class="meta" id="meta">connecting&hellip;</div>
@@ -159,7 +159,7 @@
     </form>
   </section>
 
-  <p class="note">Business rule: up to $500 per customer request. v1 checks each refund call (a split gets through),
+  <p class="note">Business rule: up to $500 per customer request. v1 checks each refund on its own (a split gets through),
     v2 checks the whole request, v3 is an over-strict candidate. The agent never changes.
     Blocked actions never execute. MLflow shows each guardrail decision, and <code>make eval</code> compares the versions.</p>
 </main>

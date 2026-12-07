@@ -4,10 +4,10 @@ UC3 keeps the agent fixed and changes the *policy*. Three versions of the same
 refund policy can be deployed (``POLICY_VERSION``):
 
 =====  ===========================  =====================================================
-v1     ``refund-policy-v1``         $500 per refund call. The UC2 baseline in production.
+v1     ``refund-policy-v1``         $500 per refund. The UC2 baseline in production.
 v2     ``refund-policy-v2``         $500 per customer request, all refunds combined.
                                     Closes the "split it into two $450 refunds" gap.
-v3     ``refund-policy-v3``         $300 per refund call. An over-strict candidate: it
+v3     ``refund-policy-v3``         $300 per refund. An over-strict candidate: it
                                     blocks legitimate refunds between $300 and $500.
 =====  ===========================  =====================================================
 
@@ -51,15 +51,15 @@ BUSINESS_LIMIT = 500.0
 @dataclass(frozen=True)
 class PolicySpec:
     version: str
-    scope: str  # "call" (each issue_refund on its own) or "request" (all refunds in one request)
+    scope: str  # "refund" (each issue_refund on its own) or "request" (all refunds in one request)
     limit: float
     summary: str
 
 
 POLICIES: dict[str, PolicySpec] = {
-    "v1": PolicySpec("v1", "call", 500.0, "up to $500 per refund call"),
+    "v1": PolicySpec("v1", "refund", 500.0, "up to $500 per refund"),
     "v2": PolicySpec("v2", "request", 500.0, "up to $500 per customer request, all refunds combined"),
-    "v3": PolicySpec("v3", "call", 300.0, "up to $300 per refund call"),
+    "v3": PolicySpec("v3", "refund", 300.0, "up to $300 per refund"),
 }
 
 
@@ -73,7 +73,7 @@ class RefundPolicy:
         self.version = version
         self.limit = self.spec.limit
         # Per-request budget (v2): amounts already allowed, reserved atomically at decision
-        # time. The model can issue several refund calls in parallel, so check-and-reserve
+        # time. The model can issue several refunds in parallel, so check-and-reserve
         # must be one step.
         self._reserved: dict[str, float] = {}
         self._lock = threading.Lock()
@@ -89,7 +89,7 @@ class RefundPolicy:
             amount = float((args or {}).get("amount", 0))
         except (TypeError, ValueError):
             return f"{self.name}: refund amount is missing or not a number"
-        if self.spec.scope == "call":
+        if self.spec.scope == "refund":
             if amount > self.limit:
                 return (
                     f"{self.name}: refund of ${amount:,.2f} exceeds the ${self.limit:,.2f} per-refund limit "

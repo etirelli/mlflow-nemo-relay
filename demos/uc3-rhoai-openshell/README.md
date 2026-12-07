@@ -22,9 +22,9 @@ anything more needs a supervisor.*
 
 | Policy | Rule as implemented | Role | Sandbox |
 |---|---|---|---|
-| `refund-policy-v1` | $500 per refund **call** | In production. Two refunds in one request each pass on their own. | `uc3-agent-policy-v1` |
+| `refund-policy-v1` | $500 per **refund** | In production. Two refunds in one request each pass on their own. | `uc3-agent-policy-v1` |
 | `refund-policy-v2` | $500 per customer **request** | Candidate: the real fix | `uc3-agent-policy-v2` |
-| `refund-policy-v3` | $300 per refund call | Candidate: "just make it stricter" | `uc3-agent-policy-v3` |
+| `refund-policy-v3` | $300 per refund | Candidate: "just make it stricter" | `uc3-agent-policy-v3` |
 
 | Component | Version | Role |
 |---|---|---|

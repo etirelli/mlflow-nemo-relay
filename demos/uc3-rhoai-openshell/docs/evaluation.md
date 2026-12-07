@@ -69,6 +69,10 @@ Notes:
 - `requests` for v1 (19.7) is low: the series' extrapolation over the first window
   after a collector restart undercounts. `labeled_requests` is 29 for every policy.
 - v3's lower p95 here is noise from the LLM (fewer long multi-turn replies in its
-  window); p95 differences between policies are within the 1.5× budget either way.
+  window). End-to-end p95 is almost all LLM tail latency (about 2 model calls per request,
+  under 1 ms in the guardrail), and with about 30 requests per policy a few 30–60 s model
+  calls decide it. The gate's budget is therefore 3× (`LATENCY_BUDGET` in
+  `openshift/eval-job.yaml`): at 1.5× (the output above), on December 7, 2026, two of three
+  runs rejected v2 on p95 alone while the medians stayed within 0.94–1.15×.
 - Memory is lower than in `uc3-rhoai` (116 MB vs 163 MB): the sandbox workload runs
   only uvicorn; the supervisor is a separate pod.
