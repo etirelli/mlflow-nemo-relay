@@ -67,7 +67,7 @@ Redaction coverage (gap 1):
 |---|---|---|---|
 | The same agent; the policy changes | ✅ | One image, one agent; one service or Deployment per policy version | uc3-* |
 | Labeled allowed and prohibited set | ✅ | 14 cases labeled by the business rule, stored as an MLflow evaluation dataset | uc3-* |
-| Compare correct blocks, false blocks, prohibited actions allowed, task completion in MLflow | ✅ | One MLflow run per policy with the four rates (computed by the runner, see MLF-5), per-row scorers and a judge | uc3-* |
+| Compare correct blocks, false blocks, prohibited actions allowed, task completion in MLflow | ✅ | One MLflow run per policy with the four rates (computed by the runner), per-row scorers and a judge | uc3-* |
 | Latency and resource context under equivalent load | ✅ community / ✅ with caveats on OpenShift AI | Community: Prometheus. OpenShift AI: latency from OpenShift AI Observability, CPU and memory from cluster monitoring (OBS-2, OBS-3). | uc3-community, uc3-rhoai |
 | Rollout decision (beyond the proposal) | ✅ | A gate tags each candidate PROMOTE or REJECT. The per-request budget was promoted; an over-strict limit was rejected (35–38% false blocks, and it still leaked "$300 + $300"). | uc3-* |
 
@@ -104,7 +104,6 @@ Redaction coverage (gap 1):
 | MLF-2 | **Text judge verdicts aren't aggregated.** `feedback_value_type=Literal["yes","no"]` gives per-row values but no run metric. | Comparison tables show "n/a" for the judge. | Aggregate categorical values. The demos use `bool`. | uc2-* |
 | MLF-3 | **`mlflow-skinny` can't run judges.** `make_judge` imports `pandas` indirectly. | Evaluation needs a heavier install than tracing. | Lazy-import pandas in the judge path. | uc2-*, uc3-* |
 | MLF-4 | **OTLP routes by experiment id, not name** (`x-mlflow-experiment-id`). | Agents must resolve the id at startup with an MLflow client. | Accept an experiment-name header, or document a standard "resolve at deploy time" step. | all |
-| MLF-5 | **No metrics per slice.** Correct and false blocks are rates over *subsets* of rows (prohibited vs allowed). Scorers can't be restricted to a slice, so a scorer's mean mixes both. | The UC3 runner computes the four rates itself and logs them as run metrics. | Aggregate scorer results grouped by an expectation field, or let a scorer return "not applicable". | uc3-* |
 | MLF-6 | **No first-class place for a deployment decision.** The gate result is a run tag (`rollout_decision`). | It works, but isn't visible in the evaluation comparison view. | Show run tags there, or support baseline-vs-candidate assertions. | uc3-* |
 | MLF-7 | **Evaluation logs inputs outside Relay's redaction.** | Sensitive data in evaluation datasets lands in MLflow unredacted. | Keep evaluation data synthetic or sanitized. The demos use customer ids, never SSNs. | uc2-*, uc3-* |
 | MLF-8 | **MLflow 3.17 is OOM-killed on a 2 GiB VM** with its default workers and job executor. | Laptop demos fail. | The demos run 1 worker and `MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`. Worth documenting a small-footprint mode. | community, openshell |
@@ -201,4 +200,4 @@ These issues are known to the product team and are being worked on.
 - [ ] Re-test OSH-1 on a newer OpenShell build and with Docker; validate Docker Desktop and colima as runtimes.
 - [ ] Try OCSF export over OTLP (OSH-3, OSH-4). The agent trace relay is in use in both OpenShell demos (OSH-5).
 - [ ] Re-run the OpenShift AI demos live on Relay 0.11.2, including uc1-rhoai's opt-in LLM protection.
-- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3, MLF-5 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9, OSH-17, OSH-18, OSH-20, OSH-21 (OpenShell). The OBS findings are known to the product team.
+- [ ] Report upstream: REL-1 to REL-5, REL-9 (NeMo Relay); MLF-1, MLF-3 (MLflow); RMF-1, RMF-2 (MLflow in OpenShift AI); OSH-1 to OSH-3, OSH-7 to OSH-9, OSH-17, OSH-18, OSH-20, OSH-21 (OpenShell). The OBS findings are known to the product team.
